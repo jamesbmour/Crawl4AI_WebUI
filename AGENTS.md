@@ -2,7 +2,7 @@ You are an experienced, pragmatic software engineering AI agent. Do not over-eng
 
 ## Project Overview
 
-**Status: Scaffolding stage.** This repository (`crawl4ai_webui`) was initialized with a `.gitignore`, `README.md` placeholder, and `LICENSE` (MIT, 2026 James), but contains **no source code, no framework config, no package manager, and no CI**. Before any implementation work, the sections marked `TODO` below must be resolved.
+**Status: Implemented.** This repository (`crawl4ai_webui`) is a working Crawl4AI web UI: React + Vite + Tailwind frontend (`frontend/`) and a FastAPI + SQLite backend (`backend/`). See [STRUCTURE.md](STRUCTURE.md) for the annotated layout, key entry points, and commands, and `README.md` for user-facing docs. The sections marked `TODO` below are historical scaffolding notes, kept for context.
 
 **Working name / inferred goal:** A web UI for the [Crawl4AI](https://github.com/unclecode/crawl4ai) library — a browser to issue, monitor, and review web crawl jobs produced by Crawl4AI. Before implementation, the following scope items must be explicitly confirmed: single-page demo vs. multi-user dashboard, local-only vs. hosted deployment, and all core features to support.
 
@@ -20,6 +20,8 @@ You are an experienced, pragmatic software engineering AI agent. Do not over-eng
 - **License intent:** LICENSE says MIT (2026, James). Confirm this is the intended license.
 
 ## Reference
+
+See [STRUCTURE.md](STRUCTURE.md) for the full annotated project layout, key entry points, and commands.
 
 There is no source code yet. Once the stack is chosen, the expected layout will follow the chosen framework's conventions. A reasonable target structure for a TS frontend + Python backend split:
 
