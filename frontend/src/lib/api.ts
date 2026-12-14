@@ -20,22 +20,90 @@ async function handle(res: Response) {
   return res.json();
 }
 
+function authHeaders(extra?: Record<string, string>): Record<string, string> {
+  const headers: Record<string, string> = { ...(extra ?? {}) };
+  const key = typeof window !== "undefined" ? localStorage.getItem("c4ai:api_key") : null;
+  if (key) headers["X-API-Key"] = key;
+  return headers;
+}
+
 export const api = {
-  get: (path: string, signal?: AbortSignal) => fetch(`/api${path}`, { signal }).then(handle),
+  get: (path: string, signal?: AbortSignal) =>
+    fetch(`/api${path}`, { signal, headers: authHeaders() }).then(handle),
   post: (path: string, body?: unknown) =>
     fetch(`/api${path}`, {
       method: "POST",
-      headers: { "Content-Type": "application/json" },
+      headers: authHeaders({ "Content-Type": "application/json" }),
       body: body === undefined ? undefined : JSON.stringify(body),
     }).then(handle),
   put: (path: string, body: unknown) =>
     fetch(`/api${path}`, {
       method: "PUT",
-      headers: { "Content-Type": "application/json" },
+      headers: authHeaders({ "Content-Type": "application/json" }),
       body: JSON.stringify(body),
     }).then(handle),
-  delete: (path: string) => fetch(`/api${path}`, { method: "DELETE" }).then(handle),
+  patch: (path: string, body: unknown) =>
+    fetch(`/api${path}`, {
+      method: "PATCH",
+      headers: authHeaders({ "Content-Type": "application/json" }),
+      body: JSON.stringify(body),
+    }).then(handle),
+  delete: (path: string) => fetch(`/api${path}`, { method: "DELETE", headers: authHeaders() }).then(handle),
 };
+
+export interface AskSource {
+  num: number;
+  job_id: string | null;
+  index: number;
+  url: string;
+  title: string;
+  snippet: string;
+}
+
+export interface AskStreamEvent {
+  type: "sources" | "delta" | "done" | "error";
+  source?: string;
+  sources?: AskSource[];
+  content?: string;
+  message?: string;
+}
+
+export async function streamAsk(
+  body: Record<string, unknown>,
+  onEvent: (event: AskStreamEvent) => void,
+  signal?: AbortSignal
+): Promise<void> {
+  const res = await fetch("/api/ask/stream", {
+    method: "POST",
+    headers: authHeaders({ "Content-Type": "application/json" }),
+    body: JSON.stringify(body),
+    signal,
+  });
+  if (!res.ok) {
+    await handle(res);
+    return;
+  }
+  const reader = res.body?.getReader();
+  if (!reader) return;
+  const decoder = new TextDecoder();
+  let buffer = "";
+  while (true) {
+    const { value, done } = await reader.read();
+    if (done) break;
+    buffer += decoder.decode(value, { stream: true });
+    const parts = buffer.split("\n\n");
+    buffer = parts.pop() ?? "";
+    for (const part of parts) {
+      const line = part.split("\n").find((l) => l.startsWith("data: "));
+      if (!line) continue;
+      try {
+        onEvent(JSON.parse(line.slice(6)) as AskStreamEvent);
+      } catch {
+        /* ignore malformed frame */
+      }
+    }
+  }
+}
 
 export interface JobEvent {
   type: "status" | "progress" | "result" | "adaptive_stats" | "error";

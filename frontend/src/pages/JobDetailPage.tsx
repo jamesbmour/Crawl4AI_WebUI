@@ -1,9 +1,10 @@
 import { useEffect, useState } from "react";
 import { Link, useNavigate, useParams, useSearchParams } from "react-router-dom";
-import { ArrowLeft, ChevronDown, Download, RotateCw } from "lucide-react";
+import { ArrowLeft, ChevronDown, Download, Folder, GitBranch, RotateCw, Table2, Tag } from "lucide-react";
 import { api, isTerminalJobStatus, streamJob, type SlimResult } from "../lib/api";
 import { CrawlProgress } from "../components/CrawlProgress";
 import { JsonBlock } from "../components/JsonBlock";
+import { LinkGraph } from "../components/LinkGraph";
 import { ResultPreview } from "../components/ResultPreview";
 import { ErrorBanner, ResultsTable, StatusBadge } from "../components/shared";
 import { useJobCancellation } from "../components/useJob";
@@ -35,7 +36,14 @@ export default function JobDetailPage() {
   });
   const [error, setError] = useState<string | null>(null);
   const [rerunning, setRerunning] = useState(false);
+  const [viewMode, setViewMode] = useState<"table" | "graph">("table");
+  const [collections, setCollections] = useState<any[]>([]);
+  const [tagDraft, setTagDraft] = useState("");
   const cancellation = useJobCancellation(jobId, !!job?.running && !isTerminalJobStatus(job.status));
+
+  useEffect(() => {
+    api.get("/collections").then(setCollections).catch(() => {});
+  }, []);
 
   useEffect(() => {
     const controller = new AbortController();
@@ -90,6 +98,27 @@ export default function JobDetailPage() {
   const showDepth = job.type === "deep" || job.type === "adaptive";
   const showProgress = job.type === "batch" || job.type === "deep";
   const failedUrls = showProgress ? [...new Set(results.filter((r) => !r.success && r.url).map((r) => r.url))] : [];
+
+  const updateMeta = async (patch: { collection_id?: number | null; tags?: string[] }) => {
+    try {
+      const updated = await api.patch(`/jobs/${job.id}/meta`, patch);
+      setJob(updated);
+    } catch (e: any) {
+      setError(e.message);
+    }
+  };
+
+  const addTag = () => {
+    const clean = tagDraft.trim().replace(/^#/, "");
+    if (!clean) return;
+    const next = [...new Set([...(job.tags ?? []), clean])];
+    setTagDraft("");
+    updateMeta({ tags: next });
+  };
+
+  const removeTag = (t: string) => {
+    updateMeta({ tags: (job.tags ?? []).filter((x: string) => x !== t) });
+  };
 
   const launch = async (path: string, payload: unknown) => {
     setRerunning(true);
@@ -162,6 +191,45 @@ export default function JobDetailPage() {
 
       <ErrorBanner message={error ?? job.error} />
 
+      {/* Collection & Tags bar */}
+      <div className="card px-4 py-2.5 flex flex-wrap items-center gap-3 text-xs">
+        <div className="flex items-center gap-1.5">
+          <Folder size={13} className="text-zinc-400" />
+          <select
+            className="input !h-8 !py-1 !w-auto text-xs"
+            aria-label="Job collection"
+            value={job.collection_id ?? ""}
+            onChange={(e) => updateMeta({ collection_id: e.target.value ? Number(e.target.value) : null })}
+          >
+            <option value="">No collection</option>
+            {collections.map((c) => (
+              <option key={c.id} value={c.id}>{c.name}</option>
+            ))}
+          </select>
+        </div>
+        <div className="flex flex-wrap items-center gap-1.5">
+          <Tag size={13} className="text-zinc-400" />
+          {(job.tags ?? []).map((t: string) => (
+            <span key={t} className="inline-flex items-center gap-1 rounded-full bg-accent/15 px-2 py-0.5 text-accent">
+              #{t}
+              <button type="button" className="hover:text-white" aria-label={`Remove tag ${t}`} onClick={() => removeTag(t)}>×</button>
+            </span>
+          ))}
+          <input
+            className="input !h-8 !py-1 w-28 text-xs"
+            placeholder="Add tag…"
+            value={tagDraft}
+            onChange={(e) => setTagDraft(e.target.value)}
+            onKeyDown={(e) => {
+              if (e.key === "Enter") {
+                e.preventDefault();
+                addTag();
+              }
+            }}
+          />
+        </div>
+      </div>
+
       {showProgress && (
         <CrawlProgress
           kind={job.type}
@@ -185,7 +253,21 @@ export default function JobDetailPage() {
       )}
 
       {results.length > 1 && (
-        <ResultsTable results={results} onSelect={(r) => setSelected(r.index)} selected={selected} showDepth={showDepth} />
+        <div className="space-y-2">
+          <div className="flex items-center gap-1">
+            <button type="button" className={`tab text-xs ${viewMode === "table" ? "tab-active" : ""}`} onClick={() => setViewMode("table")}>
+              <Table2 size={13} className="inline mr-1" /> Results table ({results.length})
+            </button>
+            <button type="button" className={`tab text-xs ${viewMode === "graph" ? "tab-active" : ""}`} onClick={() => setViewMode("graph")}>
+              <GitBranch size={13} className="inline mr-1" /> Link graph & site tree
+            </button>
+          </div>
+          {viewMode === "table" ? (
+            <ResultsTable results={results} onSelect={(r) => setSelected(r.index)} selected={selected} showDepth={showDepth} />
+          ) : (
+            <LinkGraph jobId={jobId} selected={selected} onSelect={setSelected} />
+          )}
+        </div>
       )}
 
       {selected !== null && <ResultPreview jobId={jobId} index={selected} />}

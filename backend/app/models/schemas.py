@@ -34,6 +34,7 @@ class BrowserOptions(BaseModel):
     enable_stealth: Optional[bool] = None
     storage_state: Optional[dict[str, Any]] = None
     extra_args: Optional[list[str]] = None
+    auth_profile_id: Optional[int] = None
 
 
 class VirtualScrollOptions(BaseModel):
@@ -157,6 +158,8 @@ class CrawlConfigPayload(BaseModel):
 class CrawlRequest(BaseModel):
     url: str
     config: CrawlConfigPayload = Field(default_factory=CrawlConfigPayload)
+    collection_id: Optional[int] = None
+    tags: list[str] = Field(default_factory=list)
 
 
 class RateLimitOptions(BaseModel):
@@ -181,6 +184,8 @@ class BatchCrawlRequest(BaseModel):
     urls: list[str]
     config: CrawlConfigPayload = Field(default_factory=CrawlConfigPayload)
     dispatcher: DispatcherOptions = Field(default_factory=DispatcherOptions)
+    collection_id: Optional[int] = None
+    tags: list[str] = Field(default_factory=list)
 
 
 class DeepFilterSpec(BaseModel):
@@ -215,6 +220,8 @@ class DeepCrawlOptions(BaseModel):
 class DeepCrawlRequest(DeepCrawlOptions):
     url: str
     config: CrawlConfigPayload = Field(default_factory=CrawlConfigPayload)
+    collection_id: Optional[int] = None
+    tags: list[str] = Field(default_factory=list)
 
 
 class SeedRequest(BaseModel):
@@ -240,6 +247,8 @@ class AdaptiveRequest(BaseModel):
     max_pages: int = 20
     top_k_links: int = 3
     min_gain_threshold: float = 0.1
+    collection_id: Optional[int] = None
+    tags: list[str] = Field(default_factory=list)
 
 
 class SchemaGenerateRequest(BaseModel):
@@ -252,9 +261,12 @@ class SchemaGenerateRequest(BaseModel):
 
 class AskRequest(BaseModel):
     job_id: Optional[str] = None
+    job_ids: list[str] = Field(default_factory=list)
+    collection_id: Optional[int] = None
     url: Optional[str] = None
     question: str
     history: list[dict[str, str]] = Field(default_factory=list)
+    top_k: int = Field(default=8, ge=1, le=25)
 
 
 class SavedSchemaIn(BaseModel):
@@ -279,3 +291,77 @@ class SettingsIn(BaseModel):
     default_crawl_config: Optional[CrawlConfigPayload] = None
     batch_options: Optional[DispatcherOptions] = None
     deep_options: Optional[DeepCrawlOptions] = None
+    require_api_key: Optional[bool] = None
+
+
+# ---------------------------------------------------------------------------
+# Collections, Tags, Schedules, Webhooks, Auth Profiles, Extraction Test,
+# Storage Cleanup, API Keys
+# ---------------------------------------------------------------------------
+
+class CollectionIn(BaseModel):
+    name: str = Field(min_length=1, max_length=120)
+    description: Optional[str] = None
+    color: Optional[str] = "#3b82f6"
+
+
+class JobMetaUpdate(BaseModel):
+    collection_id: Optional[int] = None
+    tags: Optional[list[str]] = None
+
+
+class ScheduleIn(BaseModel):
+    name: str = Field(min_length=1, max_length=160)
+    job_type: Literal["scrape", "batch", "deep"] = "scrape"
+    payload: dict[str, Any]
+    interval_minutes: Optional[int] = Field(default=None, ge=1, le=525600)
+    cron_expr: Optional[str] = None
+    enabled: bool = True
+    collection_id: Optional[int] = None
+    tags: list[str] = Field(default_factory=list)
+
+
+class WebhookIn(BaseModel):
+    name: str = Field(min_length=1, max_length=160)
+    url: str = Field(min_length=1)
+    format: Literal["json", "slack", "discord"] = "json"
+    events: list[Literal["job.completed", "job.failed", "content.changed"]] = Field(
+        default_factory=lambda: ["job.completed", "job.failed"]
+    )
+    secret: Optional[str] = None
+    enabled: bool = True
+
+
+class AuthProfileIn(BaseModel):
+    name: str = Field(min_length=1, max_length=160)
+    description: Optional[str] = None
+    domain: Optional[str] = None
+    headers: dict[str, str] = Field(default_factory=dict)
+    cookies: list[dict[str, Any]] = Field(default_factory=list)
+    storage_state: Optional[dict[str, Any]] = None
+
+
+class CookieImportRequest(BaseModel):
+    content: str = Field(min_length=1)
+    format: Literal["auto", "netscape", "json", "header"] = "auto"
+    default_domain: Optional[str] = None
+
+
+class ExtractionTestRequest(BaseModel):
+    extraction: ExtractionOptions
+    html: Optional[str] = None
+    job_id: Optional[str] = None
+    result_index: int = 0
+    url: Optional[str] = None
+
+
+class StorageCleanupRequest(BaseModel):
+    older_than_days: Optional[int] = Field(default=None, ge=0, le=3650)
+    statuses: Optional[list[Literal["completed", "failed", "cancelled", "queued", "running"]]] = None
+    artifacts_only: bool = False
+    dry_run: bool = True
+    vacuum: bool = False
+
+
+class ApiKeyIn(BaseModel):
+    name: str = Field(min_length=1, max_length=120)

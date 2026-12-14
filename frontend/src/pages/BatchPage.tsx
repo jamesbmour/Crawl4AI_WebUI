@@ -3,6 +3,7 @@ import { Download, Layers, Loader2, Play, SlidersHorizontal } from "lucide-react
 import { prune, type SlimResult } from "../lib/api";
 import { BATCH_FIELDS, DEFAULT_BATCH_URLS, RATE_LIMIT_FIELDS, configForMode } from "../lib/config";
 import { ConfigPanel } from "../components/ConfigPanel";
+import { CodeSnippetButton } from "../components/CodeSnippetModal";
 import { CrawlProgress } from "../components/CrawlProgress";
 import { FieldList } from "../components/Field";
 import { ResultPreview } from "../components/ResultPreview";
@@ -53,9 +54,12 @@ export default function BatchPage() {
 
   return (
     <div className="space-y-5 sm:space-y-7">
-      <header>
-        <h1 className="page-title">Batch crawl</h1>
-        <p className="text-sm">Crawl a list of URLs and see which pages succeed as results come in.</p>
+      <header className="flex flex-wrap items-end justify-between gap-3">
+        <div>
+          <h1 className="page-title">Batch crawl</h1>
+          <p className="text-sm">Crawl a list of URLs and see which pages succeed as results come in.</p>
+        </div>
+        <CodeSnippetButton input={{ mode: "batch", urls, config: configForMode(settings.config, "batch"), dispatcher: batch }} />
       </header>
 
       <div className="crawl-workspace">

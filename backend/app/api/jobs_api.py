@@ -8,23 +8,52 @@ import io
 import json
 import zipfile
 from pathlib import Path
-from typing import Any, Literal
+from typing import Any, Literal, Optional
+from urllib.parse import urljoin, urlparse
 
 from fastapi import APIRouter, HTTPException, Query
 from fastapi.responses import FileResponse, Response, StreamingResponse
 
 from ..core import jobs, storage
 from ..core.settings import ARTIFACTS_DIR
+from ..models.schemas import JobMetaUpdate
 
 router = APIRouter()
 
 
 @router.get("/jobs")
-async def list_jobs(limit: int = 100):
-    rows = await storage.list_jobs(limit=limit)
+async def list_jobs(
+    limit: int = 100,
+    collection_id: Optional[int] = None,
+    tag: Optional[str] = None,
+):
+    rows = await storage.list_jobs(limit=limit, collection_id=collection_id, tag=tag)
     for row in rows:
         row["running"] = jobs.is_running(row["id"])
     return rows
+
+
+@router.get("/tags")
+async def list_tags():
+    return await storage.list_tags()
+
+
+@router.patch("/jobs/{job_id}/meta")
+async def update_job_meta(job_id: str, body: JobMetaUpdate):
+    if await storage.get_job(job_id) is None:
+        raise HTTPException(404, "Job not found")
+    fields = body.model_fields_set
+    kwargs: dict[str, Any] = {}
+    if "collection_id" in fields:
+        if body.collection_id is not None and await storage.get_collection(body.collection_id) is None:
+            raise HTTPException(404, "Collection not found")
+        kwargs["collection_id"] = body.collection_id
+    if "tags" in fields:
+        kwargs["tags"] = body.tags or []
+    updated = await storage.set_job_meta(job_id, **kwargs)
+    if updated is not None:
+        updated["running"] = jobs.is_running(job_id)
+    return updated
 
 
 @router.get("/jobs/{job_id}")
@@ -83,9 +112,116 @@ async def diff_job_result(job_id: str, index: int):
 
 
 @router.get("/search")
-async def search(q: str = Query(min_length=2, max_length=200), limit: int = Query(50, ge=1, le=200)):
+async def search(
+    q: str = Query(min_length=2, max_length=200),
+    limit: int = Query(50, ge=1, le=200),
+    collection_id: Optional[int] = None,
+    tag: Optional[str] = None,
+):
     """Search every stored page by markdown content or URL."""
-    return await storage.search_results(q.strip(), limit=limit)
+    return await storage.search_results(q.strip(), limit=limit, collection_id=collection_id, tag=tag)
+
+
+def _normalize_url(url: str) -> str:
+    parsed = urlparse(url)
+    path = parsed.path.rstrip("/") or "/"
+    return f"{parsed.scheme}://{parsed.netloc}{path}" + (f"?{parsed.query}" if parsed.query else "")
+
+
+@router.get("/jobs/{job_id}/graph")
+async def get_job_graph(job_id: str):
+    """Build a link graph & depth tree for a job's crawled pages."""
+    job = await storage.get_job(job_id)
+    if job is None:
+        raise HTTPException(404, "Job not found")
+    results = await storage.get_results(job_id, full=True)
+
+    nodes: list[dict[str, Any]] = []
+    url_to_node_id: dict[str, str] = {}
+    depth_counts: dict[int, int] = {}
+
+    for r in results:
+        idx = r.get("index", 0)
+        url = r.get("url") or f"result-{idx}"
+        node_id = f"n{idx}"
+        parsed = urlparse(url)
+        depth = r.get("depth")
+        if depth is None:
+            depth = 0 if idx == 0 else 1
+        depth_int = int(depth)
+        depth_counts[depth_int] = depth_counts.get(depth_int, 0) + 1
+        links = r.get("links") or {}
+        internal = links.get("internal") if isinstance(links, dict) else []
+        external = links.get("external") if isinstance(links, dict) else []
+        title = (r.get("metadata") or {}).get("title")
+        path_label = parsed.path.strip("/") or parsed.netloc or url
+        if len(path_label) > 42:
+            path_label = "…" + path_label[-41:]
+
+        nodes.append(
+            {
+                "id": node_id,
+                "index": idx,
+                "url": url,
+                "title": title,
+                "label": path_label,
+                "domain": parsed.netloc,
+                "depth": depth_int,
+                "success": bool(r.get("success")),
+                "status_code": r.get("status_code"),
+                "score": r.get("score"),
+                "markdown_length": len(r.get("markdown") or ""),
+                "internal_links": len(internal) if isinstance(internal, list) else 0,
+                "external_links": len(external) if isinstance(external, list) else 0,
+            }
+        )
+        url_to_node_id[url] = node_id
+        url_to_node_id[_normalize_url(url)] = node_id
+
+    edges: list[dict[str, Any]] = []
+    seen_edges: set[tuple[str, str]] = set()
+    has_parent: set[str] = set()
+
+    for r in results:
+        src_id = f"n{r.get('index', 0)}"
+        base_url = r.get("url") or ""
+        links = r.get("links")
+        if not isinstance(links, dict):
+            continue
+        for kind in ("internal", "external"):
+            for item in links.get(kind) or []:
+                href = item.get("href") if isinstance(item, dict) else (item if isinstance(item, str) else None)
+                if not href:
+                    continue
+                resolved = urljoin(base_url, href)
+                dst_id = url_to_node_id.get(resolved) or url_to_node_id.get(_normalize_url(resolved))
+                if not dst_id or dst_id == src_id:
+                    continue
+                pair = (src_id, dst_id)
+                if pair not in seen_edges:
+                    seen_edges.add(pair)
+                    edges.append({"source": src_id, "target": dst_id, "kind": kind})
+                    has_parent.add(dst_id)
+
+    # Connect any deeper node that had no explicit link match to an ancestor at depth - 1 (fallback tree edge)
+    by_depth: dict[int, list[dict[str, Any]]] = {}
+    for n in nodes:
+        by_depth.setdefault(n["depth"], []).append(n)
+    for n in nodes:
+        if n["depth"] > 0 and n["id"] not in has_parent:
+            parents = by_depth.get(n["depth"] - 1) or by_depth.get(0) or []
+            if parents:
+                src_id = parents[0]["id"]
+                if (src_id, n["id"]) not in seen_edges:
+                    seen_edges.add((src_id, n["id"]))
+                    edges.append({"source": src_id, "target": n["id"], "kind": "inferred"})
+
+    return {
+        "job_id": job_id,
+        "nodes": nodes,
+        "edges": edges,
+        "depth_counts": {str(k): v for k, v in sorted(depth_counts.items())},
+    }
 
 
 @router.get("/jobs/{job_id}/stream")

@@ -1,6 +1,6 @@
-import { lazy, Suspense, useId, useState, type FormEvent, type ReactNode } from "react";
+import { lazy, Suspense, useEffect, useId, useState, type FormEvent, type ReactNode } from "react";
 import clsx from "clsx";
-import { AlertCircle, Bookmark, Check, ChevronDown, ChevronRight, Loader2, RotateCcw, Search } from "lucide-react";
+import { AlertCircle, Bookmark, Check, ChevronDown, ChevronRight, KeyRound, Loader2, RotateCcw, Search } from "lucide-react";
 import { CONFIG_GROUPS, defaultConfig, normalizeConfig, type CrawlConfig, type CrawlMode, type FieldDef, type GroupDef } from "../lib/config";
 import { api } from "../lib/api";
 import { FieldList } from "./Field";
@@ -24,6 +24,11 @@ export function ConfigPanel({ mode }: { mode: CrawlMode }) {
   const [query, setQuery] = useState("");
   const [changedOnly, setChangedOnly] = useState(false);
   const [notice, setNotice] = useState<{ text: string; undo: CrawlConfig } | null>(null);
+  const [authProfiles, setAuthProfiles] = useState<{ id: number; name: string; domain?: string | null }[]>([]);
+
+  useEffect(() => {
+    api.get("/auth-profiles").then(setAuthProfiles).catch(() => {});
+  }, []);
 
   if (!ready) return <div className="card p-4 text-sm text-zinc-400" role="status">Loading settings…</div>;
 
@@ -149,6 +154,28 @@ export function ConfigPanel({ mode }: { mode: CrawlMode }) {
           </button>
           <PresetMenu config={config} onApply={(next, name) => replaceConfig(next, `Applied preset “${name}”.`)} />
         </div>
+        {authProfiles.length > 0 && (
+          <div className="flex items-center gap-2 pt-1">
+            <KeyRound size={14} className="shrink-0 text-zinc-400" aria-hidden="true" />
+            <label className="sr-only" htmlFor={`${idPrefix}-auth-profile`}>Auth profile</label>
+            <select
+              id={`${idPrefix}-auth-profile`}
+              className="input !py-1.5 text-xs"
+              value={config.browser?.auth_profile_id ?? ""}
+              onChange={(e) => {
+                const val = e.target.value ? Number(e.target.value) : undefined;
+                setConfig({ ...config, browser: { ...(config.browser ?? {}), auth_profile_id: val } });
+              }}
+            >
+              <option value="">No auth profile</option>
+              {authProfiles.map((ap) => (
+                <option key={ap.id} value={ap.id}>
+                  Auth: {ap.name}{ap.domain ? ` (${ap.domain})` : ""}
+                </option>
+              ))}
+            </select>
+          </div>
+        )}
         {notice && (
           <div role="status" className="flex flex-wrap items-center justify-between gap-2 rounded-lg bg-surface-overlay px-3 py-1.5 text-xs text-zinc-300">
             <span>{notice.text}</span>

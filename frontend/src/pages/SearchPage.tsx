@@ -30,10 +30,19 @@ export default function SearchPage() {
   // The query lives in the URL so going back from a job restores the results.
   const [params, setParams] = useSearchParams();
   const query = (params.get("q") ?? "").trim();
+  const collectionId = params.get("collection_id") ?? "";
+  const tag = params.get("tag") ?? "";
   const [draft, setDraft] = useState(query);
+  const [collections, setCollections] = useState<any[]>([]);
+  const [tags, setTags] = useState<{ tag: string; count: number }[]>([]);
   const [hits, setHits] = useState<Hit[] | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [loading, setLoading] = useState(false);
+
+  useEffect(() => {
+    api.get("/collections").then(setCollections).catch(() => {});
+    api.get("/tags").then(setTags).catch(() => {});
+  }, []);
 
   useEffect(() => {
     setError(null);
@@ -43,7 +52,10 @@ export default function SearchPage() {
     }
     const controller = new AbortController();
     setLoading(true);
-    api.get(`/search?q=${encodeURIComponent(query)}&limit=${MAX_HITS}`, controller.signal)
+    const qs = new URLSearchParams({ q: query, limit: String(MAX_HITS) });
+    if (collectionId) qs.set("collection_id", collectionId);
+    if (tag) qs.set("tag", tag);
+    api.get(`/search?${qs.toString()}`, controller.signal)
       .then(setHits)
       .catch((error: Error) => {
         if (!controller.signal.aborted) setError(error.message);
@@ -52,11 +64,20 @@ export default function SearchPage() {
         if (!controller.signal.aborted) setLoading(false);
       });
     return () => controller.abort();
-  }, [query]);
+  }, [query, collectionId, tag]);
+
+  const updateParams = (next: { q?: string; collection_id?: string; tag?: string }) => {
+    const merged = { q: query, collection_id: collectionId, tag, ...next };
+    const out: Record<string, string> = {};
+    if (merged.q.trim()) out.q = merged.q.trim();
+    if (merged.collection_id) out.collection_id = merged.collection_id;
+    if (merged.tag) out.tag = merged.tag;
+    setParams(out);
+  };
 
   const submit = (event: FormEvent<HTMLFormElement>) => {
     event.preventDefault();
-    setParams(draft.trim() ? { q: draft.trim() } : {});
+    updateParams({ q: draft });
   };
 
   return (
@@ -84,6 +105,37 @@ export default function SearchPage() {
           Search
         </button>
       </form>
+
+      {(collections.length > 0 || tags.length > 0) && (
+        <div className="flex flex-wrap items-center gap-2">
+          {collections.length > 0 && (
+            <select
+              className="input !w-auto text-xs"
+              aria-label="Filter search by collection"
+              value={collectionId}
+              onChange={(e) => updateParams({ collection_id: e.target.value })}
+            >
+              <option value="">All collections</option>
+              {collections.map((c) => (
+                <option key={c.id} value={c.id}>{c.name}</option>
+              ))}
+            </select>
+          )}
+          {tags.length > 0 && (
+            <select
+              className="input !w-auto text-xs"
+              aria-label="Filter search by tag"
+              value={tag}
+              onChange={(e) => updateParams({ tag: e.target.value })}
+            >
+              <option value="">All tags</option>
+              {tags.map((t) => (
+                <option key={t.tag} value={t.tag}>#{t.tag} ({t.count})</option>
+              ))}
+            </select>
+          )}
+        </div>
+      )}
 
       <ErrorBanner message={error} />
 

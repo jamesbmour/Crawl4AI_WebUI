@@ -1,16 +1,25 @@
 import { useEffect, useState } from "react";
-import { Loader2, Play, Save, Sparkles, Trash2 } from "lucide-react";
+import { Loader2, Play, Save, Sparkles, Trash2, Zap } from "lucide-react";
 import { api, prune } from "../lib/api";
-import { ExtractionEditor, SchemaJsonEditor } from "../components/ExtractionEditor";
+import { ExtractionEditor } from "../components/ExtractionEditor";
 import { useCrawlSettings } from "../components/useCrawlSettings";
 import { ErrorBanner, JobBar } from "../components/shared";
 import { JsonBlock } from "../components/JsonBlock";
 import { useJob } from "../components/useJob";
 
+type SourceMode = "url" | "stored" | "html";
+
 export default function ExtractionPage() {
+  const [sourceMode, setSourceMode] = useState<SourceMode>("url");
   const [testUrl, setTestUrl] = useState("");
+  const [rawHtml, setRawHtml] = useState("");
+  const [sources, setSources] = useState<any[]>([]);
+  const [selectedSource, setSelectedSource] = useState("");
+
   const [extraction, setExtraction] = useState<Record<string, any>>({ type: "css" });
   const [extracted, setExtracted] = useState<any>(null);
+  const [testStats, setTestStats] = useState<{ elapsed_ms: number; match_count: number; html_length: number; source: string } | null>(null);
+  const [instantRunning, setInstantRunning] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const { settings: { config: crawlConfig }, ready: configReady } = useCrawlSettings();
   const job = useJob();
@@ -25,6 +34,10 @@ export default function ExtractionPage() {
   const refreshSchemas = () => api.get("/schemas").then(setSchemas).catch(() => {});
   useEffect(() => {
     refreshSchemas();
+    api.get("/extraction/sources").then((rows) => {
+      setSources(rows);
+      if (rows.length > 0) setSelectedSource(`${rows[0].job_id}:${rows[0].index}`);
+    }).catch(() => {});
   }, []);
 
   useEffect(() => {
@@ -36,10 +49,11 @@ export default function ExtractionPage() {
     }
   }, [job.status, job.results, job.jobId]);
 
-  const test = async () => {
+  const testLiveUrl = async () => {
     if (!configReady || !testUrl.trim()) return;
     setError(null);
     setExtracted(null);
+    setTestStats(null);
     const config = { ...crawlConfig, extraction };
     try {
       await job.start("/crawl", { url: testUrl.trim(), config: prune(config) ?? {} });
@@ -48,13 +62,45 @@ export default function ExtractionPage() {
     }
   };
 
+  const testInstant = async () => {
+    setError(null);
+    setExtracted(null);
+    setTestStats(null);
+    setInstantRunning(true);
+    try {
+      const payload: Record<string, any> = { extraction };
+      if (sourceMode === "stored") {
+        const [jid, idx] = selectedSource.split(":");
+        payload.job_id = jid;
+        payload.result_index = Number(idx || 0);
+      } else if (sourceMode === "html") {
+        payload.html = rawHtml;
+      } else {
+        payload.url = testUrl.trim();
+      }
+      const res = await api.post("/extraction/test", payload);
+      setExtracted(res.data);
+      setTestStats({
+        elapsed_ms: res.elapsed_ms,
+        match_count: res.match_count,
+        html_length: res.html_length,
+        source: res.source,
+      });
+    } catch (e: any) {
+      setError(e.message);
+    } finally {
+      setInstantRunning(false);
+    }
+  };
+
   const generate = async () => {
-    if (!testUrl.trim()) return;
+    if (!testUrl.trim() && !(sourceMode === "html" && rawHtml.trim())) return;
     setGenLoading(true);
     setGenError(null);
     try {
       const res = await api.post("/schema/generate", {
-        url: testUrl.trim(),
+        url: sourceMode === "url" ? testUrl.trim() : undefined,
+        html: sourceMode === "html" ? rawHtml : undefined,
         query: genQuery || undefined,
         schema_type: extraction.type === "xpath" ? "XPATH" : "CSS",
       });
@@ -81,28 +127,93 @@ export default function ExtractionPage() {
   };
 
   const running = job.status === "running" || job.status === "queued";
+  const supportsInstant = extraction.type === "css" || extraction.type === "xpath" || extraction.type === "regex";
+  const canInstant =
+    supportsInstant &&
+    !instantRunning &&
+    ((sourceMode === "stored" && !!selectedSource) ||
+      (sourceMode === "html" && !!rawHtml.trim()) ||
+      (sourceMode === "url" && !!testUrl.trim()));
 
   return (
     <div className="space-y-4">
       <header>
         <h1 className="page-title">Extraction studio</h1>
         <p className="text-sm text-zinc-500">
-          Build and test extraction strategies — CSS/XPath schemas (LLM-generated once, reused forever), regex and LLM extraction.
+          Build and instantaneously test CSS, XPath, Regex, or LLM extraction schemas against live URLs, stored pages, or raw HTML.
         </p>
       </header>
 
-      <div className="flex gap-2">
-        <input
-          className="input text-base"
-          placeholder="https://news.ycombinator.com"
-          value={testUrl}
-          onChange={(e) => setTestUrl(e.target.value)}
-          onKeyDown={(e) => e.key === "Enter" && !running && test()}
-        />
-        <button className="btn-primary shrink-0" onClick={test} disabled={!configReady || running || !testUrl.trim()}>
-          {running ? <Loader2 size={16} className="animate-spin" /> : <Play size={16} />}
-          Test
-        </button>
+      <div className="card p-4 space-y-3">
+        <div className="flex flex-wrap items-center gap-1">
+          <button type="button" className={`tab text-xs ${sourceMode === "url" ? "tab-active" : ""}`} onClick={() => setSourceMode("url")}>
+            Live URL
+          </button>
+          <button type="button" className={`tab text-xs ${sourceMode === "stored" ? "tab-active" : ""}`} onClick={() => setSourceMode("stored")}>
+            Stored page HTML ({sources.length})
+          </button>
+          <button type="button" className={`tab text-xs ${sourceMode === "html" ? "tab-active" : ""}`} onClick={() => setSourceMode("html")}>
+            Paste raw HTML
+          </button>
+        </div>
+
+        {sourceMode === "url" && (
+          <div className="flex flex-wrap gap-2">
+            <input
+              className="input flex-1 text-base"
+              placeholder="https://news.ycombinator.com"
+              value={testUrl}
+              onChange={(e) => setTestUrl(e.target.value)}
+              onKeyDown={(e) => e.key === "Enter" && !running && testLiveUrl()}
+            />
+            <button className="btn-primary shrink-0" onClick={testLiveUrl} disabled={!configReady || running || !testUrl.trim()}>
+              {running ? <Loader2 size={16} className="animate-spin" /> : <Play size={16} />}
+              Full crawl test
+            </button>
+            {supportsInstant && (
+              <button className="btn-secondary shrink-0" onClick={testInstant} disabled={!canInstant}>
+                {instantRunning ? <Loader2 size={15} className="animate-spin" /> : <Zap size={15} />}
+                Quick test
+              </button>
+            )}
+          </div>
+        )}
+
+        {sourceMode === "stored" && (
+          <div className="flex flex-wrap gap-2">
+            <select
+              className="input flex-1 font-mono text-xs"
+              value={selectedSource}
+              onChange={(e) => setSelectedSource(e.target.value)}
+            >
+              {sources.length === 0 && <option value="">No stored pages yet — run a scrape first</option>}
+              {sources.map((s) => (
+                <option key={`${s.job_id}:${s.index}`} value={`${s.job_id}:${s.index}`}>
+                  [{s.job_id} #{s.index}] {s.url}
+                </option>
+              ))}
+            </select>
+            <button className="btn-primary shrink-0" onClick={testInstant} disabled={!canInstant}>
+              {instantRunning ? <Loader2 size={15} className="animate-spin" /> : <Zap size={15} />}
+              Instant test (no browser)
+            </button>
+          </div>
+        )}
+
+        {sourceMode === "html" && (
+          <div className="space-y-2">
+            <textarea
+              className="input min-h-[110px] font-mono text-xs"
+              placeholder="<div class='item'><h2>Title</h2><span class='price'>$19</span></div>"
+              value={rawHtml}
+              onChange={(e) => setRawHtml(e.target.value)}
+            />
+            <button className="btn-primary" onClick={testInstant} disabled={!canInstant}>
+              {instantRunning ? <Loader2 size={15} className="animate-spin" /> : <Zap size={15} />}
+              Instant test
+            </button>
+          </div>
+        )}
       </div>
 
       <div className="grid grid-cols-1 xl:grid-cols-2 gap-4 items-start">
@@ -123,7 +234,7 @@ export default function ExtractionPage() {
                 <Sparkles size={15} className="text-accent" /> Generate schema with LLM
               </h3>
               <p className="text-xs text-zinc-500">
-                One-time LLM call analyzes the page above and produces a reusable schema — extraction itself stays LLM-free.
+                One-time LLM call analyzes the page or pasted HTML and produces a reusable schema — extraction itself stays LLM-free.
               </p>
               <input
                 className="input"
@@ -131,9 +242,13 @@ export default function ExtractionPage() {
                 value={genQuery}
                 onChange={(e) => setGenQuery(e.target.value)}
               />
-              <button className="btn-secondary" onClick={generate} disabled={genLoading || !testUrl.trim()}>
+              <button
+                className="btn-secondary"
+                onClick={generate}
+                disabled={genLoading || (sourceMode === "html" ? !rawHtml.trim() : !testUrl.trim())}
+              >
                 {genLoading ? <Loader2 size={15} className="animate-spin" /> : <Sparkles size={15} />}
-                Generate from {testUrl.trim() ? new URL(testUrl.trim().startsWith("http") ? testUrl.trim() : `https://${testUrl.trim()}`).hostname : "URL"}
+                Generate schema
               </button>
               <ErrorBanner message={genError} />
             </div>
@@ -179,12 +294,19 @@ export default function ExtractionPage() {
         <div className="space-y-3">
           <ErrorBanner message={error ?? job.error} />
           <JobBar job={job} onCancel={job.cancel} />
-          <div className="card p-4 min-h-[300px]">
-            <h3 className="text-sm font-semibold text-zinc-200 mb-2">Extracted data</h3>
-            {extracted ? (
+          <div className="card p-4 min-h-[300px] space-y-2">
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <h3 className="text-sm font-semibold text-zinc-200">Extracted data</h3>
+              {testStats && (
+                <span className="text-xs font-mono text-zinc-400">
+                  {testStats.match_count} {testStats.match_count === 1 ? "match" : "matches"} · {testStats.elapsed_ms} ms · {(testStats.html_length / 1024).toFixed(1)} KB HTML
+                </span>
+              )}
+            </div>
+            {extracted !== null ? (
               <JsonBlock data={extracted} />
             ) : (
-              <p className="text-sm text-zinc-500">Run a test to see extracted JSON here.</p>
+              <p className="text-sm text-zinc-500">Run an instant test or full crawl test to see extracted JSON here.</p>
             )}
           </div>
         </div>

@@ -23,6 +23,22 @@ _event_buffer: dict[str, list[dict[str, Any]]] = {}
 EVENT_BUFFER_MAX = 500
 
 JobRunner = Callable[[str, Callable[[str, dict[str, Any]], Awaitable[None]]], Awaitable[None]]
+CompletionHook = Callable[[str, str, Optional[str]], Awaitable[None]]
+
+_completion_hooks: list[CompletionHook] = []
+
+
+def register_completion_hook(hook: CompletionHook) -> None:
+    if hook not in _completion_hooks:
+        _completion_hooks.append(hook)
+
+
+async def _run_completion_hooks(job_id: str, status: str, error: Optional[str] = None) -> None:
+    for hook in list(_completion_hooks):
+        try:
+            await hook(job_id, status, error)
+        except Exception:  # noqa: BLE001 — hooks must never crash the job manager
+            traceback.print_exc()
 
 
 async def publish(job_id: str, event_type: str, data: dict[str, Any]) -> None:
@@ -35,11 +51,29 @@ async def publish(job_id: str, event_type: str, data: dict[str, Any]) -> None:
         queue.put_nowait(event)
 
 
-async def start_job(job_type: str, payload: dict[str, Any], runner: JobRunner, total_urls: int = 0) -> str:
-    job_id = await storage.create_job(job_type, payload, total_urls=total_urls)
+async def start_job(
+    job_type: str,
+    payload: dict[str, Any],
+    runner: JobRunner,
+    total_urls: int = 0,
+    *,
+    collection_id: Optional[int] = None,
+    tags: Optional[list[str]] = None,
+    schedule_id: Optional[int] = None,
+) -> str:
+    job_id = await storage.create_job(
+        job_type,
+        payload,
+        total_urls=total_urls,
+        collection_id=collection_id,
+        tags=tags,
+        schedule_id=schedule_id,
+    )
     started = asyncio.Event()
 
     async def _run() -> None:
+        final_status = "completed"
+        final_error: Optional[str] = None
         try:
             started.set()
             await storage.update_job(job_id, status="running", started_at=time.time())
@@ -48,17 +82,22 @@ async def start_job(job_type: str, payload: dict[str, Any], runner: JobRunner, t
             await storage.update_job(job_id, status="completed", finished_at=time.time())
             await publish(job_id, "status", {"status": "completed"})
         except asyncio.CancelledError:
+            final_status = "cancelled"
             await storage.update_job(job_id, status="cancelled", finished_at=time.time())
             await publish(job_id, "status", {"status": "cancelled"})
             raise
         except Exception as exc:  # noqa: BLE001 — job errors must reach the client
+            final_status = "failed"
+            final_error = str(exc)
             traceback.print_exc()
             await storage.update_job(
-                job_id, status="failed", error=str(exc), finished_at=time.time()
+                job_id, status="failed", error=final_error, finished_at=time.time()
             )
-            await publish(job_id, "status", {"status": "failed", "error": str(exc)})
+            await publish(job_id, "status", {"status": "failed", "error": final_error})
         finally:
             _tasks.pop(job_id, None)
+            if final_status in ("completed", "failed") and _completion_hooks:
+                asyncio.create_task(_run_completion_hooks(job_id, final_status, final_error))
             # Drop the event buffer after a grace period so late SSE
             # subscribers can still replay; runs outside this (possibly
             # cancelled) task so cleanup always happens.

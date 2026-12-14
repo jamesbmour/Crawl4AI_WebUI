@@ -4,6 +4,7 @@ import { Link } from "react-router-dom";
 import { prune } from "../lib/api";
 import { CRAWL4AI_DOCS_URL } from "../lib/config";
 import { ConfigPanel } from "../components/ConfigPanel";
+import { CodeSnippetButton } from "../components/CodeSnippetModal";
 import { ResultPreview } from "../components/ResultPreview";
 import { ErrorBanner, JobBar } from "../components/shared";
 import { useCrawlSettings } from "../components/useCrawlSettings";
@@ -36,9 +37,12 @@ export default function ScrapePage() {
           <h1 className="page-title">Scrape</h1>
           <p className="text-sm">Turn a single page into markdown, structured data, or a screenshot.</p>
         </div>
-        <Link className="btn-secondary" to="/jobs">
-          Job history <ArrowUpRight size={15} aria-hidden="true" />
-        </Link>
+        <div className="flex items-center gap-2">
+          <CodeSnippetButton input={{ mode: "scrape", url: url.trim(), config: settings.config }} />
+          <Link className="btn-secondary" to="/jobs">
+            Job history <ArrowUpRight size={15} aria-hidden="true" />
+          </Link>
+        </div>
       </header>
 
       <div className="crawl-workspace">

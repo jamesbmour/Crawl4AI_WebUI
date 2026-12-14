@@ -3,6 +3,7 @@ import { Bug, Loader2, Play, Plus, SlidersHorizontal, Trash2 } from "lucide-reac
 import { prune, type SlimResult } from "../lib/api";
 import { CRAWL4AI_DOCS_URL, DEEP_FIELDS, FILTER_FIELDS, FILTER_TYPES, configForMode, withDefaults } from "../lib/config";
 import { ConfigPanel } from "../components/ConfigPanel";
+import { CodeSnippetButton } from "../components/CodeSnippetModal";
 import { CrawlProgress } from "../components/CrawlProgress";
 import { FieldList } from "../components/Field";
 import { ResultPreview } from "../components/ResultPreview";
@@ -44,9 +45,19 @@ export default function DeepCrawlPage() {
 
   return (
     <div className="space-y-5 sm:space-y-7">
-      <header>
-        <h1 className="page-title">Deep crawl</h1>
-        <p className="text-sm">Follow links from a starting page and see how far the crawl reaches.</p>
+      <header className="flex flex-wrap items-end justify-between gap-3">
+        <div>
+          <h1 className="page-title">Deep crawl</h1>
+          <p className="text-sm">Follow links from a starting page and see how far the crawl reaches.</p>
+        </div>
+        <CodeSnippetButton
+          input={{
+            mode: "deep",
+            url: url.trim(),
+            config: configForMode(settings.config, "deep"),
+            deep: { ...withDefaults(DEEP_FIELDS, deep), filters },
+          }}
+        />
       </header>
 
       <div className="crawl-workspace">
