@@ -54,7 +54,7 @@
 git clone https://github.com/jamesbmour/crawl4ai_webui.git
 cd crawl4ai_webui
 
-./run.sh setup     # venv + crawl4ai + Playwright Chromium + npm packages
+./run.sh setup     # venv + crawl4ai + Playwright Chromium + Bun packages
 ./run.sh dev       # backend :8742, UI http://localhost:5173
 ```
 
@@ -63,7 +63,7 @@ Open **http://localhost:5173**. For a single-process production build: `./run.sh
 ### Prerequisites
 
 - **Python** 3.11+
-- **Node.js** 18+
+- **Bun** (https://bun.sh)
 - SQLite (bundled with Python) and the Playwright system libraries (`./run.sh setup` installs the browsers)
 
 ### Manual install
@@ -78,7 +78,7 @@ playwright install chromium
 
 # Frontend
 cd ../frontend
-npm install
+bun install
 ```
 
 ### Commands

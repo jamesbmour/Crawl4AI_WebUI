@@ -26,9 +26,10 @@ src/
 ## Available Scripts
 
 ```bash
-npm run dev       # Start development server (http://localhost:5173)
-npm run build     # Build for production
-npm run preview   # Preview production build locally
+bun install       # Install dependencies
+bun run dev       # Start development server (http://localhost:5173)
+bun run build     # Build for production
+bun run preview   # Preview production build locally
 ```
 
 ## Development

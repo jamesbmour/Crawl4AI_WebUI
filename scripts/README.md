@@ -27,7 +27,7 @@ Initial one-time setup script. Creates Python virtual environment, installs all 
 - Creates Python virtual environment in `backend/.venv/`
 - Installs backend Python dependencies
 - Installs Playwright browsers (Chromium)
-- Installs frontend npm packages
+- Installs frontend packages (`bun install`)
 
 ### `dev.sh`
 Starts the application in development mode. Launches both backend and frontend servers with hot reload enabled.
@@ -55,7 +55,7 @@ Starts the application in production mode. Builds the frontend and serves it fro
 ```
 
 **What it does:**
-- Builds the frontend for production (`npm run build`)
+- Builds the frontend for production (`bun run build`)
 - Starts the backend server serving both API and static frontend files
 - Runs on `http://127.0.0.1:8742` by default
 

@@ -16,7 +16,7 @@ You are an experienced, pragmatic software engineering AI agent. Do not over-eng
 - **Integration with Crawl4AI:** local Python subprocess, HTTP to a separately-run Crawl4AI server, embedded `crawl4ai` Python package, or something else.
 - **Persistence:** none, SQLite, Postgres, file-based jobs, etc.
 - **Styling / component library:** Tailwind + shadcn/ui, plain CSS, etc.
-- **Tooling:** package manager (`pnpm` / `npm` / `yarn` / `uv` / `poetry`), formatter, linter, test runner.
+- **Tooling:** package manager (`bun` / `uv` / `poetry`), formatter, linter, test runner.
 - **License intent:** LICENSE says MIT (2026, James). Confirm this is the intended license.
 
 ## Reference
@@ -46,7 +46,7 @@ TODO: update this section once a framework is picked and the directory layout ex
 
 There is no build, test, or lint command configured yet. The commands below are **placeholders to fill in once tooling is chosen** — do not run them blindly.
 
-- `install` — TODO (e.g. `pnpm install` in `frontend/`, `uv sync` in `backend/`)
+- `install` — TODO (e.g. `bun install` in `frontend/`, `uv sync` in `backend/`)
 - `dev` — TODO (e.g. start frontend dev server + backend)
 - `build` — TODO
 - `lint` — TODO

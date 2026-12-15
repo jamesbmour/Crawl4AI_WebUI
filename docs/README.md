@@ -26,7 +26,7 @@ through forms, run it, watch progress stream live, and browse/export the results
 
 ```bash
 git clone <repository-url> && cd crawl4ai_webui
-bash ./run.sh setup     # venv + crawl4ai + Playwright chromium + npm deps
+bash ./run.sh setup     # venv + crawl4ai + Playwright chromium + Bun deps
 bash ./run.sh dev       # backend :8742, Vite UI :5173
 ```
 
