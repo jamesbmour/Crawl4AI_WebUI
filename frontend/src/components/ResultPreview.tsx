@@ -2,7 +2,9 @@ import { lazy, Suspense, useEffect, useState } from "react";
 import { api } from "../lib/api";
 import { ErrorBanner } from "./shared";
 
-const ResultTabs = lazy(() => import("./ResultTabs").then((module) => ({ default: module.ResultTabs })));
+/** Start this alongside the data request, so the two do not load one after the other. */
+export const loadResultTabs = () => import("./ResultTabs").then((module) => ({ default: module.ResultTabs }));
+const ResultTabs = lazy(loadResultTabs);
 const loading = <p className="card p-4 text-sm text-zinc-400" role="status">Loading result…</p>;
 
 export function ResultPreview({ jobId, index }: { jobId: string; index: number }) {
@@ -16,7 +18,8 @@ function ResultLoader({ jobId, index }: { jobId: string; index: number }) {
 
   useEffect(() => {
     const controller = new AbortController();
-    api.get(`/jobs/${jobId}/results/${index}`, controller.signal)
+    loadResultTabs().catch(() => {}); // <Suspense> reports a failed load
+    api.get(`/jobs/${jobId}/results/${index}?light=true`, controller.signal)
       .then(setResult)
       .catch((error: Error) => {
         if (!controller.signal.aborted) setError(error.message);

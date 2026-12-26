@@ -5,7 +5,7 @@ import { api, isTerminalJobStatus, streamJob, type SlimResult } from "../lib/api
 import { CrawlProgress } from "../components/CrawlProgress";
 import { JsonBlock } from "../components/JsonBlock";
 import { LinkGraph } from "../components/LinkGraph";
-import { ResultPreview } from "../components/ResultPreview";
+import { loadResultTabs, ResultPreview } from "../components/ResultPreview";
 import { ErrorBanner, ResultsTable, StatusBadge } from "../components/shared";
 import { useJobCancellation } from "../components/useJob";
 
@@ -43,6 +43,7 @@ export default function JobDetailPage() {
 
   useEffect(() => {
     api.get("/collections").then(setCollections).catch(() => {});
+    loadResultTabs().catch(() => {});
   }, []);
 
   useEffect(() => {

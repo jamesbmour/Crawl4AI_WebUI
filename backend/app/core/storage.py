@@ -43,6 +43,10 @@ CREATE TABLE IF NOT EXISTS results (
 );
 CREATE INDEX IF NOT EXISTS idx_results_job_idx ON results(job_id, idx);
 CREATE INDEX IF NOT EXISTS idx_results_url ON results(url);
+-- Covering indexes: the page blobs in `summary` are slow to read past.
+CREATE INDEX IF NOT EXISTS idx_results_recent ON results(created_at, job_id, idx, url, success);
+CREATE INDEX IF NOT EXISTS idx_results_search
+    ON results(created_at, job_id, idx, url, json_extract(summary, '$.markdown'));
 DROP INDEX IF EXISTS idx_results_job;
 CREATE TABLE IF NOT EXISTS schemas (
     id INTEGER PRIMARY KEY AUTOINCREMENT,

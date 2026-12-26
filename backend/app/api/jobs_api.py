@@ -74,10 +74,15 @@ async def get_job_results(job_id: str, full: bool = False):
 
 
 @router.get("/jobs/{job_id}/results/{index}")
-async def get_job_result(job_id: str, index: int):
+async def get_job_result(job_id: str, index: int, light: bool = False):
+    """One page's full result. `light` leaves out the HTML and the citation copies of the markdown."""
     summary = await storage.get_result(job_id, index)
     if summary is None:
         raise HTTPException(404, "Result not found")
+    if light:
+        summary["html_omitted"] = bool(summary.get("html") or summary.get("cleaned_html"))
+        for key in ("html", "cleaned_html", "markdown_with_citations", "references_markdown"):
+            summary.pop(key, None)
     return summary
 
 

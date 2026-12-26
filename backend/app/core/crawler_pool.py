@@ -18,8 +18,25 @@ from .mapping import browser_config_signature, build_browser_config
 
 MAX_CRAWLERS = 3
 
+# crawl4ai always passes these. On macOS either one makes each new tab, and its
+# first navigation, wait about 500 ms. Linux is equally fast without them.
+_SLOW_TAB_FLAGS = {"--disable-gpu", "--disable-gpu-compositing"}
+
 _pool: "OrderedDict[str, AsyncWebCrawler]" = OrderedDict()
 _lock = asyncio.Lock()
+
+
+def _drop_slow_tab_flags(crawler: AsyncWebCrawler) -> None:
+    manager = crawler.crawler_strategy.browser_manager
+    build_args = manager._build_browser_args
+    keep = set(manager.config.extra_args or [])
+
+    def without_slow_flags() -> dict:
+        launch = build_args()
+        launch["args"] = [a for a in launch["args"] if a in keep or a not in _SLOW_TAB_FLAGS]
+        return launch
+
+    manager._build_browser_args = without_slow_flags
 
 
 async def get_crawler(opts: Optional[BrowserOptions] = None) -> AsyncWebCrawler:
@@ -36,6 +53,7 @@ async def get_crawler(opts: Optional[BrowserOptions] = None) -> AsyncWebCrawler:
 
         config = build_browser_config(opts)
         crawler = AsyncWebCrawler(config=config)
+        _drop_slow_tab_flags(crawler)
         if not config.use_managed_browser:
             crawler.crawler_strategy.set_hook("on_page_context_created", remember_crawl_page)
         crawler.crawler_strategy.set_hook("after_goto", reject_http_error)

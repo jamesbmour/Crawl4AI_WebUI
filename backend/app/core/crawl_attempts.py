@@ -29,6 +29,8 @@ async def remember_crawl_page(page: Page, *, config: CrawlerRunConfig, **kwargs)
     attempt = _attempt.get()
     if attempt is not None and not config.session_id:
         attempt.pages.append(page)
+        # Calls on a crashed tab can wait forever. Closing it fails them, so the retry runs.
+        page.on("crash", lambda crashed: crashed.close())
     return page
 
 

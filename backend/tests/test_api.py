@@ -241,6 +241,9 @@ async def test_cancel_crawl_stops_worker_and_keeps_result(client, monkeypatch, m
     page_closed = asyncio.Event()
 
     class FixturePage:
+        def on(self, event, handler):
+            pass
+
         async def close(self):
             page_closed.set()
 

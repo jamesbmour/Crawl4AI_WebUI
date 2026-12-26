@@ -7,7 +7,7 @@ import { api, artifactUrl } from "../lib/api";
 import { ErrorBanner } from "./shared";
 
 interface Props {
-  result: any; // full result summary from /api/jobs/{id}/results/{index}
+  result: any; // result summary from /api/jobs/{id}/results/{index}, full or light
   jobId: string;
 }
 
@@ -29,7 +29,7 @@ export function ResultTabs({ result, jobId }: Props) {
   const tabs = useMemo(() => {
     const t: { id: TabId; label: string }[] = [];
     if (result.markdown) t.push({ id: "markdown", label: "Markdown" });
-    if (result.html || result.cleaned_html || result.html_truncated) t.push({ id: "html", label: "HTML" });
+    if (result.html || result.cleaned_html || result.html_truncated || result.html_omitted) t.push({ id: "html", label: "HTML" });
     if (result.extracted_content) t.push({ id: "extracted", label: "Extracted" });
     if (result.links && (result.links.internal?.length || result.links.external?.length))
       t.push({ id: "links", label: `Links` });
@@ -70,7 +70,7 @@ export function ResultTabs({ result, jobId }: Props) {
       </div>
       <div className="result-content max-h-[640px] min-w-0 overflow-auto p-3 sm:p-4">
         {active === "markdown" && <MarkdownTab result={result} jobId={jobId} />}
-        {active === "html" && <HtmlTab result={result} jobId={jobId} />}
+        {active === "html" && (result.html_omitted ? <OmittedHtmlTab result={result} jobId={jobId} /> : <HtmlTab result={result} jobId={jobId} />)}
         {active === "extracted" && <JsonBlock data={result.extracted_content} />}
         {active === "links" && <LinksTab links={result.links} />}
         {active === "media" && <MediaTab media={result.media} />}
@@ -144,6 +144,26 @@ function MarkdownTab({ result, jobId }: Props) {
       )}
     </div>
   );
+}
+
+/** A light result has no HTML, which is most of a page's size. Fetch it when the tab opens. */
+function OmittedHtmlTab({ result, jobId }: Props) {
+  const [full, setFull] = useState<any>();
+  const [error, setError] = useState<string | null>(null);
+
+  useEffect(() => {
+    const controller = new AbortController();
+    api.get(`/jobs/${jobId}/results/${result.index}`, controller.signal)
+      .then(setFull)
+      .catch((error: Error) => {
+        if (!controller.signal.aborted) setError(error.message);
+      });
+    return () => controller.abort();
+  }, [jobId, result.index]);
+
+  if (error) return <ErrorBanner message={error} />;
+  if (!full) return <p className="text-sm text-zinc-400" role="status">Loading HTML…</p>;
+  return <HtmlTab result={full} jobId={jobId} />;
 }
 
 function HtmlTab({ result, jobId }: Props) {

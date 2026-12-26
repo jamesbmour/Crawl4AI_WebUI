@@ -6,6 +6,7 @@ from pathlib import Path
 
 from fastapi import FastAPI
 from fastapi.middleware.cors import CORSMiddleware
+from fastapi.middleware.gzip import GZipMiddleware
 from fastapi.responses import FileResponse
 from fastapi.staticfiles import StaticFiles
 
@@ -53,6 +54,8 @@ app.add_middleware(
     allow_methods=["*"],
     allow_headers=["*"],
 )
+# Skips text/event-stream, so live progress is not buffered.
+app.add_middleware(GZipMiddleware, minimum_size=1000, compresslevel=5)
 
 app.include_router(crawl.router, prefix="/api")
 app.include_router(jobs_api.router, prefix="/api")
@@ -75,9 +78,18 @@ async def health():
     return {"ok": True}
 
 
+class HashedAssets(StaticFiles):
+    """Vite puts a content hash in every asset name, so browsers never need to recheck one."""
+
+    def file_response(self, *args, **kwargs):
+        response = super().file_response(*args, **kwargs)
+        response.headers["Cache-Control"] = "public, max-age=31536000, immutable"
+        return response
+
+
 # Serve the built frontend (production mode). In dev, Vite serves the UI.
 if FRONTEND_DIST.is_dir():
-    app.mount("/assets", StaticFiles(directory=FRONTEND_DIST / "assets"), name="assets")
+    app.mount("/assets", HashedAssets(directory=FRONTEND_DIST / "assets"), name="assets")
 
     @app.get("/{path:path}")
     async def spa(path: str):
