@@ -4,6 +4,7 @@ from __future__ import annotations
 import asyncio
 import time
 import uuid
+from types import SimpleNamespace
 from contextlib import aclosing
 
 from crawl4ai import MemoryAdaptiveDispatcher, SemaphoreDispatcher
@@ -88,6 +89,7 @@ class DeepCrawlStreams:
     """Provide a fresh, owned dispatch stream for each traversal step."""
 
     def __init__(self, crawler):
+        self.checkpoint = {}
         self._crawler = crawler
         self._stream = None
         self._rate_limiter = PacedRateLimiter(base_delay=(0.1, 0.2), max_delay=60.0, max_retries=3)
@@ -95,7 +97,21 @@ class DeepCrawlStreams:
     async def arun_many(self, urls, config):
         await self.close()
         dispatcher = StreamingMemoryDispatcher(rate_limiter=self._rate_limiter)
-        self._stream = stream_results(self._crawler, urls, config, dispatcher)
+        async def replay_then_fetch():
+            remaining = []
+            for url in urls:
+                saved = self.checkpoint.get(url)
+                if saved:
+                    yield SimpleNamespace(url=url, success=saved["success"], metadata=saved.get("metadata"),
+                                          links=saved.get("links") or {}, replayed=True)
+                else:
+                    remaining.append(url)
+            if remaining:
+                async with aclosing(stream_results(self._crawler, remaining, config, dispatcher)) as stream:
+                    async for result in stream:
+                        yield result
+
+        self._stream = replay_then_fetch()
         return self._stream
 
     async def close(self):

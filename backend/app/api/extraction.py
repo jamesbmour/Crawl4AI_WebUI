@@ -142,3 +142,25 @@ async def test_extraction(req: ExtractionTestRequest) -> dict[str, Any]:
         "match_count": match_count,
         "data": data,
     }
+
+
+@router.post("/extraction/preview")
+async def extraction_preview(req: ExtractionTestRequest):
+    """Build inert markup for a script-disabled, network-disabled picker frame."""
+    from bs4 import BeautifulSoup
+
+    html, _ = await _load_html_for_test(req)
+
+    def clean():
+        doc = BeautifulSoup(html, "html.parser")
+        for tag in doc.select("script, link, meta, base, iframe, frame, object, embed, svg, template, noscript"):
+            tag.decompose()
+        for tag in doc.find_all(True):
+            for key in list(tag.attrs):
+                if key.lower().startswith("on") or key.lower() in (
+                    "src", "srcset", "href", "ping", "action", "formaction", "autofocus", "srcdoc",
+                ):
+                    del tag[key]
+        return str(doc)
+
+    return {"html": await asyncio.to_thread(clean)}

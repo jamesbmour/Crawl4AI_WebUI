@@ -69,6 +69,13 @@ async def start_job(
         tags=tags,
         schedule_id=schedule_id,
     )
+    return await run_existing(job_id, runner)
+
+
+async def run_existing(job_id: str, runner: JobRunner) -> str:
+    if is_running(job_id):
+        raise RuntimeError("Job already active")
+    _event_buffer.pop(job_id, None)
     started = asyncio.Event()
 
     async def _run() -> None:
@@ -82,6 +89,11 @@ async def start_job(
             await storage.update_job(job_id, status="completed", finished_at=time.time())
             await publish(job_id, "status", {"status": "completed"})
         except asyncio.CancelledError:
+            if job_id in _pausing:
+                final_status = "paused"
+                await storage.update_job(job_id, status="paused")
+                await publish(job_id, "status", {"status": "paused"})
+                return
             final_status = "cancelled"
             await storage.update_job(job_id, status="cancelled", finished_at=time.time())
             await publish(job_id, "status", {"status": "cancelled"})
@@ -102,12 +114,48 @@ async def start_job(
             # subscribers can still replay; runs outside this (possibly
             # cancelled) task so cleanup always happens.
             loop = asyncio.get_running_loop()
-            loop.call_later(30, _event_buffer.pop, job_id, None)
+            buffer = _event_buffer.get(job_id)
+
+            def expire():
+                if _event_buffer.get(job_id) is buffer:
+                    _event_buffer.pop(job_id, None)
+
+            loop.call_later(30, expire)
 
     _tasks[job_id] = asyncio.create_task(_run())
     # The task must enter its try/finally before callers can cancel it.
     await started.wait()
     return job_id
+
+
+_pausing: set[str] = set()
+
+
+async def pause_job(job_id: str) -> bool:
+    task = _tasks.get(job_id)
+    if not task or task.done() or task.cancelling():
+        return False
+    _pausing.add(job_id)
+    try:
+        return await cancel_job(job_id, wait=True)
+    finally:
+        _pausing.discard(job_id)
+
+
+async def recover_interrupted() -> None:
+    db = await storage.get_db()
+    await db.execute("""UPDATE jobs SET status='paused'
+        WHERE type IN ('batch','deep') AND status IN ('running','queued')""")
+    await db.commit()
+
+
+async def stop_all() -> None:
+    for job_id in list(_tasks):
+        job = await storage.get_job(job_id)
+        if job and job["type"] in ("batch", "deep"):
+            await pause_job(job_id)
+        else:
+            await cancel_job(job_id, wait=True)
 
 
 async def cancel_job(job_id: str, *, wait: bool = False) -> bool:
@@ -133,7 +181,7 @@ async def sse_stream(job_id: str) -> AsyncIterator[str]:
         yield _sse({"type": "error", "message": "job not found"})
         return
 
-    terminal = {"completed", "failed", "cancelled"}
+    terminal = {"paused", "completed", "failed", "cancelled"}
 
     if job["status"] in terminal and not _event_buffer.get(job_id):
         # Finished earlier — replay results from the database.

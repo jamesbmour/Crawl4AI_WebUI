@@ -41,7 +41,14 @@ export default function SchedulesPage() {
 
   // New schedule form state
   const [name, setName] = useState("");
-  const [jobType, setJobType] = useState<"scrape" | "batch" | "deep">("scrape");
+  const [jobType, setJobType] = useState<"scrape" | "batch" | "deep" | "workflow">("scrape");
+  const [schemas, setSchemas] = useState<any[]>([]);
+  const [schemaId, setSchemaId] = useState("");
+  const [rule, setRule] = useState("");
+  const [value, setValue] = useState("");
+  const [pattern, setPattern] = useState("*");
+  const [contains, setContains] = useState("");
+  const workflow = jobType === "workflow";
   const [target, setTarget] = useState("");
   const [mode, setMode] = useState<"interval" | "cron">("interval");
   const [intervalMinutes, setIntervalMinutes] = useState(60);
@@ -72,6 +79,7 @@ export default function SchedulesPage() {
 
   useEffect(() => {
     refresh();
+    api.get("/schemas").then(rows => setSchemas(rows.filter((s: any) => ["css", "xpath"].includes(s.kind)))).catch(e => setError(e.message));
   }, []);
 
   const create = async (e: FormEvent) => {
@@ -80,8 +88,10 @@ export default function SchedulesPage() {
     setSubmitting(true);
     setError(null);
     try {
-      const payload =
-        jobType === "batch"
+      const schema = schemas.find(s => String(s.id) === schemaId);
+      const payload = workflow
+        ? { urls: [], workflow: { domain: target.trim(), pattern, contains, limit: maxPages } }
+        : jobType === "batch"
           ? { urls: target.split(/\s+/).map((u) => u.trim()).filter(Boolean) }
           : jobType === "deep"
             ? { url: target.trim(), strategy: "bfs", max_depth: maxDepth, max_pages: maxPages }
@@ -89,8 +99,13 @@ export default function SchedulesPage() {
       const tags = tagsText.split(",").map((t) => t.trim()).filter(Boolean);
       await api.post("/schedules", {
         name: name.trim(),
-        job_type: jobType,
-        payload,
+        job_type: workflow ? "batch" : jobType,
+        payload: {
+          ...payload,
+          config: { capture: { cache_mode: "bypass" },
+            extraction: schema ? { type: schema.kind, schema_id: schema.id } : undefined },
+          alert: rule ? { kind: rule, value } : undefined,
+        },
         interval_minutes: mode === "interval" ? intervalMinutes : null,
         cron_expr: mode === "cron" ? cronExpr.trim() : null,
         enabled: true,
@@ -98,6 +113,7 @@ export default function SchedulesPage() {
         tags,
       });
       setName("");
+      setRule(""); setValue(""); setSchemaId(""); setContains(""); setPattern("*");
       setTarget("");
       setTagsText("");
       setCreating(false);
@@ -197,17 +213,18 @@ export default function SchedulesPage() {
               <select
                 className="input"
                 value={jobType}
-                onChange={(e) => setJobType(e.target.value as "scrape" | "batch" | "deep")}
+                onChange={(e) => setJobType(e.target.value as typeof jobType)}
               >
                 <option value="scrape">Single page scrape</option>
                 <option value="batch">Batch crawl (multiple URLs)</option>
+                <option value="workflow">Workflow · sitemap to JSON Lines</option>
                 <option value="deep">Deep crawl (recursive)</option>
               </select>
             </div>
           </div>
 
           <div>
-            <label className="label">{jobType === "batch" ? "URLs (one per line)" : "Target URL"}</label>
+            <label className="label">{jobType === "batch" ? "URLs (one per line)" : workflow ? "Sitemap domain" : "Target URL"}</label>
             {jobType === "batch" ? (
               <textarea
                 className="input min-h-[84px] font-mono text-xs"
@@ -219,7 +236,7 @@ export default function SchedulesPage() {
             ) : (
               <input
                 className="input font-mono"
-                placeholder="https://example.com/pricing"
+                placeholder={workflow ? "example.com" : "https://example.com/pricing"}
                 value={target}
                 onChange={(e) => setTarget(e.target.value)}
                 required
@@ -227,6 +244,35 @@ export default function SchedulesPage() {
             )}
           </div>
 
+          {workflow && <div className="space-y-3">
+            <p className="text-sm text-accent">Discover URLs → Crawl → Extract → Filter records → Export JSONL</p>
+            <div className="grid gap-3 sm:grid-cols-3">
+              <label className="label">URL pattern<input required className="input" value={pattern} onChange={e => setPattern(e.target.value)} /></label>
+              <label className="label">Page limit<input required className="input" type="number" min={1} max={500} value={maxPages} onChange={e => setMaxPages(+e.target.value)} /></label>
+              <label className="label">Record contains<input className="input" placeholder="Any text" value={contains} onChange={e => setContains(e.target.value)} /></label>
+            </div>
+          </div>}
+          <div className="grid gap-3 sm:grid-cols-3">
+            <label className="label">Extraction schema
+              <select className="input" value={schemaId} onChange={e => setSchemaId(e.target.value)} required={workflow || ["price", "field"].includes(rule)}>
+                <option value="">No schema</option>
+                {schemas.map(s => <option value={s.id} key={s.id}>{s.name}</option>)}
+              </select>
+            </label>
+            <label className="label">Smart alert
+              <select className="input" value={rule} onChange={e => {setRule(e.target.value); setValue(e.target.value === "stock" ? "In stock" : "");}}>
+                <option value="">Off</option><option value="price">Price drops</option>
+                <option value="field">Field changes</option><option value="keyword">Keyword appears</option>
+                <option value="stock">Availability text appears</option>
+              </select>
+            </label>
+            {rule && <label className="label">{["price", "field"].includes(rule) ? "Exact field name" : "Text to match"}
+              <input className="input" required value={value} onChange={e => setValue(e.target.value)} />
+            </label>}
+          </div>
+          <p className="text-xs text-zinc-400">Save CSS or XPath schemas in <Link className="text-accent" to="/extraction">Extraction</Link>.
+            {rule && <> Subscribe a webhook to rule.matched in <Link className="text-accent" to="/settings">Settings</Link>. First run sets the baseline.</>}
+          </p>
           {jobType === "deep" && (
             <div className="grid grid-cols-2 gap-4">
               <div>
@@ -343,7 +389,8 @@ export default function SchedulesPage() {
                       <span key={t} className="rounded bg-accent/15 px-1.5 py-0.5 text-[11px] text-accent">#{t}</span>
                     ))}
                   </div>
-                  <p className="font-mono text-xs text-zinc-400 break-all">{formatTarget(s)}</p>
+                  <p className="font-mono text-xs text-zinc-400 break-all">{s.payload.workflow ? `Workflow · ${s.payload.workflow.domain} · ${s.payload.workflow.pattern}` : formatTarget(s)}
+                    {s.payload.alert && ` · Alert on ${s.payload.alert.kind} · ${s.payload.alert.value}`}</p>
                   <p className="text-xs text-zinc-500">
                     Cadence: <span className="text-zinc-300 font-mono">{s.cron_expr ? `cron(${s.cron_expr})` : `every ${s.interval_minutes}m`}</span>
                     {" · "}Runs: <span className="text-zinc-300">{s.run_count}</span>

@@ -3,6 +3,7 @@ from __future__ import annotations
 
 import asyncio
 import json
+from collections import Counter
 from contextlib import aclosing
 from typing import Any, Awaitable, Callable, Optional
 
@@ -50,14 +51,40 @@ async def _save_crawl_result(
 def make_single_crawl_runner(req: CrawlRequest, resolved_schema: Optional[dict] = None):
     async def runner(job_id: str, publish: Publish) -> None:
         from .crawl_attempts import RetryingCrawler
+        from .pagination import button_pages, expand_script, next_url
 
         llm = get_llm_config()
         config = build_crawler_config(req.config, llm, resolved_schema)
         crawler = await get_crawler(req.config.browser)
-        await publish(job_id, "progress", {"message": f"Crawling {req.url}"})
-        result = await RetryingCrawler(crawler).arun(req.url, config=config)
-        if not await _save_crawl_result(result, job_id, 0, publish, total=1):
-            raise RuntimeError(result.error_message or "Crawl failed")
+
+        options = req.pagination
+        if options and options.mode == "button":
+            async with aclosing(button_pages(crawler, config, req.url, options, job_id)) as pages:
+                index = 0
+                async for result in pages:
+                    await storage.update_job(job_id, total_urls=index + 1)
+                    if not await _save_crawl_result(result, job_id, index, publish, total=index + 1):
+                        raise RuntimeError(result.error_message or "Crawl failed")
+                    index += 1
+            return
+        if options and options.mode != "links":
+            scripts = config.js_code or []
+            config.js_code = ([scripts] if isinstance(scripts, str) else scripts) + [expand_script(options)]
+        url = req.url
+        seen = set()
+        while url:
+            index = len(seen)
+            seen.add(url)
+            await publish(job_id, "progress", {"message": f"Crawling {url}"})
+            result = await RetryingCrawler(crawler).arun(url, config=config)
+            if not await _save_crawl_result(result, job_id, index, publish, total=index + 1):
+                raise RuntimeError(result.error_message or "Crawl failed")
+            if not options or options.mode != "links" or len(seen) >= options.limit:
+                break
+            url = await asyncio.to_thread(next_url, result.html, result.redirected_url or url,
+                                          req.url, options, len(seen), seen)
+            if url:
+                await storage.update_job(job_id, total_urls=index + 2)
 
     return runner
 
@@ -65,6 +92,15 @@ def make_single_crawl_runner(req: CrawlRequest, resolved_schema: Optional[dict] 
 def make_batch_crawl_runner(req: BatchCrawlRequest, resolved_schema: Optional[dict] = None):
     async def runner(job_id: str, publish: Publish) -> None:
         from .crawl_streams import stream_results
+        from .automation import discover, export_records
+
+        if req.workflow and not req.urls:
+            await publish(job_id, "progress", {"message": "Discovering sitemap URLs"})
+            req.urls = await discover(req.workflow)
+            # Persist the discovered input once, without resolved browser credentials.
+            payload = (await storage.get_job(job_id))["payload"]
+            payload["urls"] = req.urls
+            await storage.update_job(job_id, payload=json.dumps(payload), total_urls=len(req.urls))
 
         llm = get_llm_config()
         config = build_crawler_config(req.config, llm, resolved_schema, stream=True)
@@ -73,15 +109,26 @@ def make_batch_crawl_runner(req: BatchCrawlRequest, resolved_schema: Optional[di
         await publish(
             job_id, "progress", {"message": f"Crawling {len(req.urls)} URLs"}
         )
-        index = 0
-        failures = 0
-        async with aclosing(stream_results(crawler, req.urls, config, dispatcher)) as results:
-            async for result in results:
-                if not await _save_crawl_result(result, job_id, index, publish, total=len(req.urls)):
-                    failures += 1
-                index += 1
+        saved = await storage.get_results(job_id, full=False)
+        index = len(saved)
+        failures = sum(not r["success"] for r in saved)
+        completed = Counter(r["url"] for r in saved)
+        remaining = []
+        for url in req.urls:
+            if completed[url]:
+                completed[url] -= 1
+            else:
+                remaining.append(url)
+        if remaining:
+            async with aclosing(stream_results(crawler, remaining, config, dispatcher)) as results:
+                async for result in results:
+                    if not await _save_crawl_result(result, job_id, index, publish, total=len(req.urls)):
+                        failures += 1
+                    index += 1
         if failures == len(req.urls) and req.urls:
             raise RuntimeError("All URLs failed to crawl")
+        if req.workflow:
+            await export_records(job_id, req.workflow)
 
     return runner
 
@@ -103,12 +150,18 @@ def make_deep_crawl_runner(req: DeepCrawlRequest, resolved_schema: Optional[dict
             "progress",
             {"message": f"Deep crawl ({req.strategy}) from {req.url}, depth ≤ {req.max_depth}"},
         )
-        index = 0
-        successes = 0
+        saved = await storage.get_results(job_id)
+        index = len(saved)
+        successes = sum(r["success"] for r in saved)
         streams = DeepCrawlStreams(crawler)
+        streams.checkpoint = {r["url"]: r for r in saved}
+        if page_limit and successes >= page_limit:
+            return
         try:
             async with aclosing(await strategy.arun(start_url=req.url, crawler=streams, config=config)) as results:
                 async for result in results:
+                    if getattr(result, "replayed", False):
+                        continue
                     success = await _save_crawl_result(result, job_id, index, publish)
                     index += 1
                     if success:

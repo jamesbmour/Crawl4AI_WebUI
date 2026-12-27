@@ -1,7 +1,7 @@
 import { useEffect, useState } from "react";
 import { Link, useNavigate, useParams, useSearchParams } from "react-router-dom";
 import { ArrowLeft, ChevronDown, Download, Folder, GitBranch, RotateCw, Table2, Tag } from "lucide-react";
-import { api, isTerminalJobStatus, streamJob, type SlimResult } from "../lib/api";
+import { api, download, isTerminalJobStatus, streamJob, type SlimResult } from "../lib/api";
 import { CrawlProgress } from "../components/CrawlProgress";
 import { JsonBlock } from "../components/JsonBlock";
 import { LinkGraph } from "../components/LinkGraph";
@@ -35,6 +35,7 @@ export default function JobDetailPage() {
     return Number.isInteger(index) ? index : null;
   });
   const [error, setError] = useState<string | null>(null);
+  const [unique, setUnique] = useState(false);
   const [rerunning, setRerunning] = useState(false);
   const [viewMode, setViewMode] = useState<"table" | "graph">("table");
   const [collections, setCollections] = useState<any[]>([]);
@@ -170,16 +171,20 @@ export default function JobDetailPage() {
             <RotateCw size={14} /> Retry {failedUrls.length} failed
           </button>
         )}
+        {!!results.length && <Link className="btn-secondary text-xs" to={`/insights?job=${job.id}`}>Crawl insights</Link>}
         <details className="relative">
           <summary className="btn-secondary cursor-pointer list-none !py-1.5 text-xs [&::-webkit-details-marker]:hidden">
             <Download size={14} aria-hidden="true" /> Export <ChevronDown size={13} aria-hidden="true" />
           </summary>
           <div className="card absolute right-0 z-10 mt-1 w-60 p-1 shadow-xl shadow-black/40">
+            {results.length > 1 && <label className="block px-3 py-2 text-xs">
+              <input type="checkbox" checked={unique} onChange={e => setUnique(e.target.checked)}/> Exclude duplicate pages
+            </label>}
             {EXPORTS.map(([format, label, hint]) => (
               <a
                 key={format}
                 className="block rounded-md px-3 py-2 hover:bg-surface-overlay"
-                href={`/api/jobs/${job.id}/export.${format}`}
+                href={`/api/jobs/${job.id}/export.${format}${unique ? "?unique=true" : ""}`}
                 onClick={(event) => event.currentTarget.closest("details")?.removeAttribute("open")}
               >
                 <span className="block text-sm text-zinc-100">{label}</span>
@@ -191,6 +196,11 @@ export default function JobDetailPage() {
       </header>
 
       <ErrorBanner message={error ?? job.error} />
+
+      {job.extra?.exported_records != null && <button className="btn-secondary" onClick={() =>
+        download(`/jobs/${job.id}/artifacts/0/workflow.jsonl`, `workflow-${job.id}.jsonl`).catch(e => setError(e.message))}>
+        <Download size={15} /> Workflow export · {job.extra.exported_records} records
+      </button>}
 
       {/* Collection & Tags bar */}
       <div className="card px-4 py-2.5 flex flex-wrap items-center gap-3 text-xs">

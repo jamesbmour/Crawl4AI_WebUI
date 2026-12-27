@@ -405,7 +405,7 @@ export default function SettingsPage() {
             <div>
               <span className="label">Trigger events</span>
               <div className="flex flex-wrap gap-4 pt-1 text-xs text-zinc-300">
-                {["job.completed", "job.failed", "content.changed"].map((ev) => (
+                {["job.completed", "job.failed", "content.changed", "rule.matched"].map((ev) => (
                   <label key={ev} className="flex items-center gap-1.5">
                     <input
                       type="checkbox"

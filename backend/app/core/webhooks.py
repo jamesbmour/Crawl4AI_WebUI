@@ -22,6 +22,8 @@ def format_webhook_payload(fmt: str, event: str, data: dict[str, Any]) -> dict[s
     error = data.get("error")
     changed = data.get("changed_urls") or []
 
+    if data.get("rule"):
+        url = f"{url} · {data['rule']}"
     if fmt == "slack":
         title = {
             "job.completed": f"Crawl completed ({job_type})",
@@ -184,6 +186,17 @@ async def on_job_finished(job_id: str, status: str, error: Optional[str] = None)
                 changed_urls.append(item["url"])
 
     if job.get("schedule_id") is not None:
+        schedule = await storage.get_schedule(job["schedule_id"])
+        rule = schedule and schedule["payload"].get("alert")
+        if rule and status == "completed":
+            from .automation import matching_urls
+
+            matches = await matching_urls(job, results, rule)
+            if matches:
+                await dispatch_event("rule.matched", {
+                    **base_data, "changed_urls": matches,
+                    "rule": f"{rule['kind']} · {rule['value']}",
+                }, job_id=job_id)
         await storage.update_schedule(
             job["schedule_id"],
             last_status=status,

@@ -11,6 +11,10 @@ import { useCrawlSettings } from "../components/useCrawlSettings";
 import { useJob } from "../components/useJob";
 
 export default function ScrapePage() {
+  const [mode, setMode] = useState("");
+  const [limit, setLimit] = useState(5);
+  const [selector, setSelector] = useState("");
+  const [delay, setDelay] = useState(1200);
   const [url, setUrl] = useState(CRAWL4AI_DOCS_URL);
   const { settings, ready } = useCrawlSettings();
   const [startError, setStartError] = useState<string | null>(null);
@@ -24,7 +28,8 @@ export default function ScrapePage() {
     if (!canRun) return;
     setStartError(null);
     try {
-      await job.start("/crawl", { url: url.trim(), config: prune(settings.config) ?? {} });
+      await job.start("/crawl", { url: url.trim(), config: prune(settings.config) ?? {},
+        pagination: mode ? {mode, limit, selector: selector.trim(), wait_ms: delay} : undefined });
     } catch (error) {
       setStartError((error as Error).message);
     }
@@ -78,6 +83,25 @@ export default function ScrapePage() {
                 <SlidersHorizontal size={14} aria-hidden="true" /> Crawl settings
               </button>
             </div>
+            <div className="space-y-2 border-t border-surface-border pt-3">
+              <label className="label">Automatic pagination
+                <select className="input mt-1" value={mode} onChange={e => {setMode(e.target.value);setSelector("");}}>
+                  <option value="">Off · single page</option>
+                  <option value="links">Next links and numbered pages</option>
+                  <option value="button">JavaScript Next button</option>
+                  <option value="more">Load more button</option>
+                  <option value="scroll">Infinite scroll</option>
+                </select>
+              </label>
+              {mode && <>
+                <div className="flex gap-2">
+                  <label className="label flex-1">Max pages including first<input className="input" type="number" min={2} max={50} required value={limit} onChange={e => setLimit(+e.target.value)}/></label>
+                  {mode !== "links" && <label className="label flex-1">Wait per step (ms)<input className="input" type="number" min={100} max={10000} required value={delay} onChange={e => setDelay(+e.target.value)}/></label>}
+                </div>
+                {mode !== "scroll" && <input aria-label="Pagination selector" className="input" value={selector} placeholder="Optional CSS selector" onChange={e => setSelector(e.target.value)}/>}
+                <p className="text-xs text-zinc-400">{mode === "links" ? "Each same-origin page is saved separately." : mode === "button" ? "Saves a result after each Next click that changes the page text." : "Captures one expanded page after loading stops."}</p>
+              </>}
+            </div>
           </form>
           <div className="space-y-2 empty:hidden">
             <ErrorBanner message={startError ?? job.error} />
@@ -87,6 +111,7 @@ export default function ScrapePage() {
 
         <section className="crawl-output min-w-0 space-y-2" aria-labelledby="scrape-output-title">
           <h2 id="scrape-output-title" className="text-base font-semibold text-zinc-100">Output</h2>
+          {job.jobId && job.results.length > 1 && <Link className="btn-secondary" to={`/jobs/${job.jobId}`}>View all {job.results.length} pages</Link>}
           {job.jobId && job.results.length > 0 ? (
             <ResultPreview jobId={job.jobId} index={0} />
           ) : (

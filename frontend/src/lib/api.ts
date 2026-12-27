@@ -30,8 +30,9 @@ function authHeaders(extra?: Record<string, string>): Record<string, string> {
 export const api = {
   get: (path: string, signal?: AbortSignal) =>
     fetch(`/api${path}`, { signal, headers: authHeaders() }).then(handle),
-  post: (path: string, body?: unknown) =>
+  post: (path: string, body?: unknown, signal?: AbortSignal) =>
     fetch(`/api${path}`, {
+      signal,
       method: "POST",
       headers: authHeaders({ "Content-Type": "application/json" }),
       body: body === undefined ? undefined : JSON.stringify(body),
@@ -129,7 +130,7 @@ export interface SlimResult {
 }
 
 export function isTerminalJobStatus(status?: string) {
-  return status === "completed" || status === "failed" || status === "cancelled";
+  return status === "paused" || status === "completed" || status === "failed" || status === "cancelled";
 }
 
 /** Subscribe to a job's SSE stream. Returns an unsubscribe function. */
@@ -173,4 +174,22 @@ export function prune<T>(value: T): T | undefined {
     return (Object.keys(out).length ? out : undefined) as T | undefined;
   }
   return value;
+}
+
+export async function fetchBlob(path: string, body?: unknown): Promise<Blob> {
+  const res = await fetch(`/api${path}`, {
+    method: body ? "POST" : "GET",
+    headers: authHeaders(body ? { "Content-Type": "application/json" } : {}),
+    body: body ? JSON.stringify(body) : undefined,
+  });
+  if (!res.ok) await handle(res);
+  return res.blob();
+}
+
+export async function download(path: string, name: string, body?: unknown) {
+  const anchor = document.createElement("a");
+  anchor.href = URL.createObjectURL(await fetchBlob(path, body));
+  anchor.download = name;
+  anchor.click();
+  setTimeout(() => URL.revokeObjectURL(anchor.href), 30000);
 }

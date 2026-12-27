@@ -5,12 +5,24 @@ import time
 from fastapi import APIRouter, HTTPException
 
 from ..core import scheduler, storage
-from ..models.schemas import ScheduleIn
+from ..models.schemas import AlertRule, ScheduleIn, Workflow
+from pydantic import ValidationError
 
 router = APIRouter()
 
 
 def _validate_and_compute_next(body: ScheduleIn) -> float | None:
+    try:
+        if body.payload.get("alert"):
+            rule = AlertRule.model_validate(body.payload["alert"])
+            if not rule.value.strip():
+                raise HTTPException(422, "Specify an alert value")
+        if body.payload.get("workflow"):
+            Workflow.model_validate(body.payload["workflow"])
+            if body.job_type != "batch":
+                raise HTTPException(422, "Workflows require batch mode")
+    except ValidationError as exc:
+        raise HTTPException(422, str(exc)) from exc
     if not body.enabled:
         if body.cron_expr and body.cron_expr.strip():
             try:

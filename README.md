@@ -44,9 +44,20 @@
 - **Ask interface**: RAG-style Q&A over any page or finished job (`POST /api/ask`)
 - **Library**: full-text search across every stored page, change detection against the previous crawl of a URL, and whole-job export as ZIP, Markdown, JSON Lines or CSV
 
+### Extraction, reporting and automation
+
+- **Visual extraction** — open Extraction, select a URL, stored page or pasted HTML and click **Build visually**. Pick an element, choose its repeating container and add named fields to preview and save a CSS schema.
+- **Crawl insights** — open a job and click **Crawl insights** to audit SEO, group similar pages, review extraction quality and export edited records to Excel. Combine up to 20 saved jobs.
+- **Screenshot comparison** — open Screenshot on a captured page and select another capture of the same URL. Drag the divider or highlight changed pixels.
+- **Pagination** — Scrape can follow Next links and numbered pages or expand a page with Load More and infinite scrolling.
+- **Pause and resume** — batch and deep crawls retain their saved results. Open Jobs after a restart and resume a paused crawl.
+- **Workflows and smart alerts** — create a monitor with a saved schema. Choose Workflow for scheduled sitemap discovery and filtered JSON Lines exports. Subscribe a webhook to `rule.matched` for price, availability, keyword or field alerts.
+
+See the [Studio tools guide](docs/studio-tools.md) for limits, examples and API options.
+
 ### UI pages
 
-`/` scrape · `/batch` · `/deep` · `/discovery` · `/extraction` · `/adaptive` · `/ask` · `/jobs` · `/search` · `/settings`
+`/` scrape · `/batch` · `/deep` · `/discovery` · `/extraction` · `/adaptive` · `/ask` · `/jobs` · `/insights` · `/schedules` · `/analytics` · `/search` · `/settings`
 
 ## Quick Start
 

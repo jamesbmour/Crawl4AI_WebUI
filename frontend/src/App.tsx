@@ -5,6 +5,7 @@ import {
   MessageCircleQuestion, ScanSearch, Search, Settings, Sparkles, X,
 } from "lucide-react";
 
+const InsightsPage = lazy(() => import("./pages/InsightsPage"));
 const ScrapePage = lazy(() => import("./pages/ScrapePage"));
 const BatchPage = lazy(() => import("./pages/BatchPage"));
 const DeepCrawlPage = lazy(() => import("./pages/DeepCrawlPage"));
@@ -32,6 +33,7 @@ const NAV = [
   {
     label: "Analyze",
     items: [
+      { to: "/insights", label: "Crawl insights", icon: ScanSearch },
       { to: "/extraction", label: "Extraction", icon: Braces },
       { to: "/adaptive", label: "Adaptive crawl", icon: Sparkles },
       { to: "/ask", label: "Ask", icon: MessageCircleQuestion },
@@ -108,6 +110,7 @@ function Studio() {
             <Route path="/batch" element={<BatchPage />} />
             <Route path="/deep" element={<DeepCrawlPage />} />
             <Route path="/discovery" element={<DiscoveryPage />} />
+            <Route path="/insights" element={<InsightsPage />} />
             <Route path="/extraction" element={<ExtractionPage />} />
             <Route path="/adaptive" element={<AdaptivePage />} />
             <Route path="/ask" element={<AskPage />} />

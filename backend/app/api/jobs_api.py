@@ -15,6 +15,7 @@ from fastapi import APIRouter, HTTPException, Query
 from fastapi.responses import FileResponse, Response, StreamingResponse
 
 from ..core import jobs, storage
+from ..core.duplicates import unique_pages
 from ..core.settings import ARTIFACTS_DIR
 from ..models.schemas import JobMetaUpdate
 
@@ -84,6 +85,18 @@ async def get_job_result(job_id: str, index: int, light: bool = False):
         for key in ("html", "cleaned_html", "markdown_with_citations", "references_markdown"):
             summary.pop(key, None)
     return summary
+
+
+@router.get("/jobs/{job_id}/results/{index}/screenshots")
+async def screenshots(job_id: str, index: int):
+    db = await storage.get_db()
+    async with db.execute("""
+        SELECT p.job_id, p.idx AS 'index', p.created_at FROM results c
+        JOIN results p ON p.url=c.url AND p.job_id!=c.job_id
+        WHERE c.job_id=? AND c.idx=? AND p.success=1 AND json_extract(p.summary,'$.screenshot')=1
+        ORDER BY p.created_at DESC LIMIT 100
+    """, (job_id, index)) as cursor:
+        return [dict(row) for row in await cursor.fetchall()]
 
 
 DIFF_MAX_LINES = 2000
@@ -281,12 +294,15 @@ async def get_artifact(job_id: str, index: int, name: str, download: bool = Fals
 
 
 @router.get("/jobs/{job_id}/export.zip")
-async def export_job(job_id: str):
+async def export_job(job_id: str, unique: bool = False):
     job = await storage.get_job(job_id)
     if job is None:
         raise HTTPException(404, "Job not found")
     results = await storage.get_results(job_id, full=True)
 
+    if unique:
+        results = await asyncio.to_thread(unique_pages, results)
+    included = {str(r["index"]) for r in results}
     buffer = io.BytesIO()
     with zipfile.ZipFile(buffer, "w", zipfile.ZIP_DEFLATED) as zf:
         zf.writestr("job.json", json.dumps({k: v for k, v in job.items() if k != "running"}, indent=2, default=str))
@@ -294,6 +310,8 @@ async def export_job(job_id: str):
         job_dir = ARTIFACTS_DIR / job_id
         if job_dir.is_dir():
             for path in sorted(job_dir.rglob("*")):
+                if unique and (path.relative_to(job_dir).parts[0] not in included or path.name == "workflow.jsonl"):
+                    continue
                 if path.is_file():
                     zf.write(path, arcname=str(path.relative_to(job_dir)))
     buffer.seek(0)
@@ -320,11 +338,13 @@ _CSV_FIELDS = ["index", "url", "success", "status_code", "depth", "score", "titl
 
 
 @router.get("/jobs/{job_id}/export.{fmt}")
-async def export_job_as(job_id: str, fmt: Literal["md", "jsonl", "csv"]):
+async def export_job_as(job_id: str, fmt: Literal["md", "jsonl", "csv"], unique: bool = False):
     """Whole job as one file: combined markdown, JSON lines, or a CSV page index."""
     if await storage.get_job(job_id) is None:
         raise HTTPException(404, "Job not found")
     results = await storage.get_results(job_id, full=True)
+    if unique:
+        results = await asyncio.to_thread(unique_pages, results)
     for result in results:
         result["title"] = (result.get("metadata") or {}).get("title")
 

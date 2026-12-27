@@ -1,6 +1,6 @@
-import { useId, type ReactNode } from "react";
+import { useId, useState, type ReactNode } from "react";
 import { Loader2, Square } from "lucide-react";
-import type { SlimResult } from "../lib/api";
+import { api, type SlimResult } from "../lib/api";
 import { ErrorBanner, StatusBadge } from "./shared";
 
 interface Props {
@@ -67,6 +67,23 @@ function DepthChart({ results }: { results: SlimResult[] }) {
 export function CrawlProgress({
   kind, jobId, status, results, total, stopping, cancelError, onCancel, showJobLink = true,
 }: Props) {
+  const [actionError, setActionError] = useState("");
+  const [busy, setBusy] = useState(false);
+  const toggle = async () => {
+    setBusy(true);
+    setActionError("");
+    try {
+      await api.post(`/jobs/${jobId}/${active ? "pause" : "resume"}`);
+      if (!active) {
+        if (showJobLink) window.location.hash = `/jobs/${jobId}`;
+        else window.location.reload();
+      }
+    } catch (e) {
+      setActionError((e as Error).message);
+    } finally {
+      setBusy(false);
+    }
+  };
   const titleId = useId();
   const active = status === "queued" || status === "running";
   const checked = results.length;
@@ -83,6 +100,11 @@ export function CrawlProgress({
         <h2 id={titleId} className="text-base font-semibold text-zinc-100">Crawl progress</h2>
         <div className="flex flex-wrap items-center gap-2">
           {jobId && showJobLink && <a className="btn-ghost !px-2 text-xs" href={`#/jobs/${jobId}`}>View job</a>}
+          {jobId && (status === "running" || status === "paused") && (
+            <button type="button" className="btn-secondary text-sm" disabled={stopping || busy} onClick={toggle}>
+              {active ? "Pause" : "Resume crawl"}
+            </button>
+          )}
           {jobId && active && onCancel && (
             <button
               type="button"
@@ -125,7 +147,7 @@ export function CrawlProgress({
       {status === "cancelled" && (
         <p className="text-sm text-zinc-400">{checked > 0 ? "Saved results are still available below." : "The crawl stopped before saving any results."}</p>
       )}
-      <ErrorBanner message={cancelError} />
+      <ErrorBanner message={actionError || cancelError} />
     </section>
   );
 }

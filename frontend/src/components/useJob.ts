@@ -3,7 +3,7 @@ import { api, ApiError, streamJob, type JobEvent, type SlimResult } from "../lib
 
 export interface JobState {
   jobId: string | null;
-  status: "idle" | "queued" | "running" | "completed" | "failed" | "cancelled";
+  status: "idle" | "paused" | "queued" | "running" | "completed" | "failed" | "cancelled";
   error: string | null;
   progress: string | null;
   results: SlimResult[];

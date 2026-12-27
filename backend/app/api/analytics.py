@@ -159,7 +159,7 @@ async def cleanup_storage(body: StorageCleanupRequest) -> dict[str, Any]:
         candidates = [dict(r) for r in await cur.fetchall()]
 
     # Never prune currently running jobs.
-    matched = [c for c in candidates if not jobs.is_running(c["id"])]
+    matched = [c for c in candidates if c["status"] != "paused" and not jobs.is_running(c["id"])]
     reclaim_bytes = 0
     for c in matched:
         reclaim_bytes += _dir_size(ARTIFACTS_DIR / c["id"])

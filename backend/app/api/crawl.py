@@ -88,7 +88,7 @@ async def launch_crawl_job(
     if job_type == "batch":
         req = BatchCrawlRequest.model_validate(payload)
         urls = [u.strip() for u in req.urls if u.strip()]
-        if not urls:
+        if not urls and not req.workflow:
             raise HTTPException(422, "No URLs provided")
         req.urls = urls
         stored_payload = req.model_dump(mode="json")
@@ -121,6 +121,32 @@ async def launch_crawl_job(
             schedule_id=schedule_id,
         )
     raise HTTPException(422, f"Unsupported job type: {job_type}")
+
+
+@router.post("/jobs/{job_id}/pause")
+async def pause(job_id: str):
+    job = await storage.get_job(job_id)
+    if not job or job["type"] not in ("batch", "deep") or not await jobs.pause_job(job_id):
+        raise HTTPException(409, "Only active batch or deep crawls can pause")
+    return {"job_id": job_id}
+
+
+@router.post("/jobs/{job_id}/resume")
+async def resume(job_id: str):
+    job = await storage.get_job(job_id)
+    if not job or job["type"] not in ("batch", "deep") or job["status"] != "paused":
+        raise HTTPException(409, "Expected a paused batch or deep crawl")
+    batch = job["type"] == "batch"
+    req = (BatchCrawlRequest if batch else DeepCrawlRequest).model_validate(job["payload"])
+    await _resolve_auth_profile(req.config)
+    schema = await _resolve_schema(req.config)
+    runner = (make_batch_crawl_runner if batch else make_deep_crawl_runner)(req, schema)
+    db = await storage.get_db()
+    claim = await db.execute("UPDATE jobs SET status='queued' WHERE id=? AND status='paused'", (job_id,))
+    await db.commit()
+    if not claim.rowcount:
+        raise HTTPException(409, "Job already resumed")
+    return {"job_id": await jobs.run_existing(job_id, runner)}
 
 
 @router.post("/crawl")

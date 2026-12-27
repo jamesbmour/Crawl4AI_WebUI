@@ -17,6 +17,7 @@ from .api import (
     collections,
     crawl,
     extraction,
+    insights,
     jobs_api,
     keys_api,
     library,
@@ -37,10 +38,12 @@ FRONTEND_DIST = Path(__file__).resolve().parents[2] / "frontend" / "dist"
 async def lifespan(app: FastAPI):
     ensure_dirs()
     await storage.get_db()
+    await jobs.recover_interrupted()
     jobs.register_completion_hook(webhooks.on_job_finished)
     scheduler.start_scheduler()
     yield
     await scheduler.stop_scheduler()
+    await jobs.stop_all()
     await crawler_pool.close_all()
     await storage.close_db()
 
@@ -57,6 +60,7 @@ app.add_middleware(
 # Skips text/event-stream, so live progress is not buffered.
 app.add_middleware(GZipMiddleware, minimum_size=1000, compresslevel=5)
 
+app.include_router(insights.router, prefix="/api")
 app.include_router(crawl.router, prefix="/api")
 app.include_router(jobs_api.router, prefix="/api")
 app.include_router(seed.router, prefix="/api")

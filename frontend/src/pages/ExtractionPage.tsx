@@ -1,6 +1,7 @@
 import { useEffect, useState } from "react";
 import { Loader2, Play, Save, Sparkles, Trash2, Zap } from "lucide-react";
 import { api, prune } from "../lib/api";
+import { VisualBuilder } from "../components/VisualBuilder";
 import { ExtractionEditor } from "../components/ExtractionEditor";
 import { useCrawlSettings } from "../components/useCrawlSettings";
 import { ErrorBanner, JobBar } from "../components/shared";
@@ -214,6 +215,10 @@ export default function ExtractionPage() {
             </button>
           </div>
         )}
+        <VisualBuilder key={sourceMode + (sourceMode === "stored" ? selectedSource : sourceMode === "url" ? testUrl : rawHtml)}
+          source={sourceMode === "stored" ? {job_id:selectedSource.split(":")[0],result_index:Number(selectedSource.split(":")[1])}
+            : sourceMode === "url" ? {url:testUrl.trim()} : {html:rawHtml}}
+          apply={schema => setExtraction({type:"css",schema})}/>
       </div>
 
       <div className="grid grid-cols-1 xl:grid-cols-2 gap-4 items-start">

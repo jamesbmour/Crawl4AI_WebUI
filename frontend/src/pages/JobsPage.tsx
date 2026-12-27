@@ -179,7 +179,7 @@ export default function JobsPage() {
         />
         <select className="input !w-auto" aria-label="Filter by status" value={status} onChange={(event) => setStatus(event.target.value)}>
           <option value="">All statuses</option>
-          {["queued", "running", "completed", "failed", "cancelled"].map((s) => <option key={s}>{s}</option>)}
+          {["queued", "running", "paused", "completed", "failed", "cancelled"].map((s) => <option key={s}>{s}</option>)}
         </select>
         <select className="input !w-auto" aria-label="Filter by type" value={type} onChange={(event) => setType(event.target.value)}>
           <option value="">All types</option>

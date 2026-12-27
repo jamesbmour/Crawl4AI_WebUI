@@ -155,7 +155,15 @@ class CrawlConfigPayload(BaseModel):
 # Requests
 # ---------------------------------------------------------------------------
 
+class Pagination(BaseModel):
+    mode: Literal["links", "button", "more", "scroll"]
+    limit: int = Field(default=5, ge=2, le=50)
+    selector: str = ""
+    wait_ms: int = Field(default=1200, ge=100, le=10000)
+
+
 class CrawlRequest(BaseModel):
+    pagination: Optional[Pagination] = None
     url: str
     config: CrawlConfigPayload = Field(default_factory=CrawlConfigPayload)
     collection_id: Optional[int] = None
@@ -180,7 +188,15 @@ class DispatcherOptions(BaseModel):
     rate_limit: RateLimitOptions = Field(default_factory=RateLimitOptions)
 
 
+class Workflow(BaseModel):
+    domain: str = Field(min_length=1)
+    pattern: str = "*"
+    limit: int = Field(default=50, ge=1, le=500)
+    contains: str = ""
+
+
 class BatchCrawlRequest(BaseModel):
+    workflow: Optional[Workflow] = None
     urls: list[str]
     config: CrawlConfigPayload = Field(default_factory=CrawlConfigPayload)
     dispatcher: DispatcherOptions = Field(default_factory=DispatcherOptions)
@@ -310,6 +326,11 @@ class JobMetaUpdate(BaseModel):
     tags: Optional[list[str]] = None
 
 
+class AlertRule(BaseModel):
+    kind: Literal["keyword", "stock", "price", "field"]
+    value: str = Field(min_length=1, max_length=250)
+
+
 class ScheduleIn(BaseModel):
     name: str = Field(min_length=1, max_length=160)
     job_type: Literal["scrape", "batch", "deep"] = "scrape"
@@ -325,7 +346,7 @@ class WebhookIn(BaseModel):
     name: str = Field(min_length=1, max_length=160)
     url: str = Field(min_length=1)
     format: Literal["json", "slack", "discord"] = "json"
-    events: list[Literal["job.completed", "job.failed", "content.changed"]] = Field(
+    events: list[Literal["job.completed", "job.failed", "content.changed", "rule.matched"]] = Field(
         default_factory=lambda: ["job.completed", "job.failed"]
     )
     secret: Optional[str] = None

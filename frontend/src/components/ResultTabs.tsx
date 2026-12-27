@@ -1,6 +1,7 @@
 import { useEffect, useMemo, useState } from "react";
 import ReactMarkdown from "react-markdown";
 import remarkGfm from "remark-gfm";
+import { ScreenshotCompare } from "./ScreenshotCompare";
 import { Download } from "lucide-react";
 import { CopyButton, JsonBlock } from "./JsonBlock";
 import { api, artifactUrl } from "../lib/api";
@@ -76,11 +77,7 @@ export function ResultTabs({ result, jobId }: Props) {
         {active === "media" && <MediaTab media={result.media} />}
         {active === "tables" && <TablesTab tables={result.tables} />}
         {active === "screenshot" && (
-          <img
-            src={artifactUrl(jobId, result.index, "screenshot.png")}
-            alt="Page screenshot"
-            className="max-w-full rounded-lg border border-surface-border"
-          />
+          <ScreenshotCompare jobId={jobId} index={result.index}/>
         )}
         {active === "pdf" && (
           <iframe
